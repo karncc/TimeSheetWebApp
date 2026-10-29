@@ -3,7 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ระบบจัดทำ Time Sheet (V15)</title>
+    <title>ระบบจัดทำ Time Sheet (V26)</title>
+    <!-- เพิ่มไลบรารี JSZip และ SheetJS สำหรับซ่อมแซมและอ่านไฟล์ Excel จาก PM Order Online -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <style>
         :root {
@@ -15,6 +17,7 @@
             --info-color: #17a2b8;
             --warning-color: #ffc107;
             --success-color: #28a745;
+            --ot-color: #6f42c1;
         }
         body {
             font-family: 'Sarabun', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
@@ -24,10 +27,10 @@
             padding: 20px;
         }
         .container {
-            max-width: 1400px;
+            max-width: 98%; 
             margin: 0 auto;
             background: #fff;
-            padding: 30px;
+            padding: 20px 30px;
             border-radius: 8px;
             box-shadow: 0 4px 6px rgba(0,0,0,0.1);
         }
@@ -74,7 +77,7 @@
         }
         
         .task-list {
-            margin-top: 15px;
+            margin-top: 10px;
             max-height: 250px;
             overflow-y: auto;
             border: 1px solid #ccc;
@@ -107,12 +110,13 @@
             width: 100%;
             border-collapse: collapse;
             margin-bottom: 20px;
-            font-size: 0.9em;
+            font-size: 0.85em;
         }
         th, td {
             border: 1px solid var(--border-color);
-            padding: 10px;
+            padding: 8px;
             text-align: center;
+            vertical-align: top;
         }
         th {
             background-color: var(--primary-color);
@@ -120,8 +124,13 @@
             position: sticky;
             top: 0;
             z-index: 10;
+            vertical-align: middle;
         }
+        .th-ot { background-color: var(--ot-color); }
         
+        .ot-column { display: none; }
+        .show-ot .ot-column { display: table-cell; }
+
         .input-wrapper {
             position: relative;
             display: inline-block;
@@ -130,11 +139,12 @@
         }
         .input-wrapper input[type="text"], .input-wrapper select {
             width: 100%;
-            padding: 6px;
-            padding-right: 30px !important;
+            padding: 5px;
+            padding-right: 25px !important;
             border: 1px solid #ccc;
             border-radius: 4px;
             box-sizing: border-box;
+            font-size: 0.95em;
         }
         .clear-icon {
             position: absolute;
@@ -165,23 +175,22 @@
             box-shadow: 0 1px 3px rgba(0,0,0,0.3);
             transition: transform 0.1s;
         }
-        .fill-handle:hover {
-            transform: scale(1.3);
-            background-color: #003d82;
-        }
+        .fill-handle.ot-handle { background-color: var(--ot-color); }
+        .fill-handle:hover { transform: scale(1.3); background-color: #003d82; }
+        .fill-handle.ot-handle:hover { background-color: #563d7c; }
         
         .slider-container {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            gap: 10px;
+            gap: 5px;
             font-size: 0.85em;
             color: #555;
             padding: 0 5%;
         }
         input[type="range"] {
             -webkit-appearance: none;
-            width: 70%;
+            width: 60%;
             height: 6px;
             background: #ddd;
             border-radius: 3px;
@@ -190,28 +199,32 @@
         input[type="range"]::-webkit-slider-thumb {
             -webkit-appearance: none;
             appearance: none;
-            width: 16px;
-            height: 16px;
+            width: 14px;
+            height: 14px;
             border-radius: 50%;
             background: var(--primary-color);
             cursor: pointer;
             transition: background .15s ease-in-out;
         }
+        .ot-slider::-webkit-slider-thumb { background: var(--ot-color); }
         input[type="range"]:disabled { background: #eee; }
         input[type="range"]:disabled::-webkit-slider-thumb { background: #999; cursor: not-allowed; }
         
         .hour-val {
             font-weight: bold;
             color: var(--primary-color);
-            width: 35px;
+            width: 30px;
             text-align: right;
             display: inline-block;
         }
+        .ot-val-color { color: var(--ot-color); }
 
         .total-text {
             font-size: 1.2em;
             font-weight: bold;
             color: var(--primary-color);
+            margin-top: 5px;
+            display: block;
         }
         .total-text.zero { color: #999; }
         
@@ -232,11 +245,17 @@
         .btn-danger:hover { background-color: #c82333; }
         .btn-info { background-color: var(--info-color); padding: 6px 12px; margin-bottom: 10px; display: inline-flex; align-items: center; gap: 5px; }
         .btn-info:hover { background-color: #117a8b; }
+        .btn-warning { background-color: var(--warning-color); color: #333; }
+        .btn-warning:hover { background-color: #e0a800; }
+        .btn-secondary { background-color: #6c757d; color: white; }
+        .btn-secondary:hover { background-color: #5a6268; }
+        .btn-xs { padding: 4px 10px; font-size: 0.8em; border-radius: 4px; }
         
         .scrollable-table {
-            max-height: 600px;
+            max-height: 650px;
             overflow-y: auto;
             border: 1px solid var(--border-color);
+            border-radius: 6px;
         }
         .actions {
             display: flex;
@@ -250,16 +269,6 @@
             border-radius: 8px;
             border: 1px solid var(--border-color);
         }
-        
-        .filter-panel {
-            font-size: 0.85em;
-            color: #333;
-            margin-bottom: 10px;
-            background: #fff3cd;
-            padding: 10px;
-            border-radius: 4px;
-            border-left: 4px solid var(--warning-color);
-        }
 
         .btn-group {
             display: flex;
@@ -267,6 +276,7 @@
             align-items: center;
         }
 
+        /* Tooltip CSS */
         .tooltip {
             position: relative;
             display: inline-block;
@@ -318,16 +328,117 @@
             border-color: transparent transparent #333 transparent;
         }
 
-        @media (max-width: 768px) {
+        /* Modal Styles */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.6);
+            z-index: 9999;
+            align-items: center;
+            justify-content: center;
+        }
+        .modal-box {
+            background: #fff;
+            padding: 25px;
+            border-radius: 10px;
+            width: 90%;
+            max-width: 950px;
+            max-height: 88vh;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.25);
+        }
+        .badge {
+            display: inline-block;
+            padding: 3px 7px;
+            border-radius: 4px;
+            font-size: 0.8em;
+            font-weight: bold;
+        }
+        .badge-new { background: #d4edda; color: #155724; }
+        .badge-dup { background: #e2e3e5; color: #383d41; }
+        .badge-status { background: #e8f4f8; color: #0c5460; border: 1px solid #bee5eb; }
+
+        @media (max-width: 1200px) {
             .top-sections { grid-template-columns: 1fr; }
         }
     </style>
 </head>
 <body>
 
+<!-- Modal แจ้งเตือนวันหยุด -->
+<div id="holidayModal" class="modal-overlay">
+    <div style="background:#fff; padding:25px 30px; border-radius:10px; max-width:480px; text-align:center; box-shadow:0 10px 25px rgba(0,0,0,0.2);">
+        <div style="font-size:45px; margin-bottom:10px;">⚠️</div>
+        <h2 style="color:var(--danger-color); margin-top:0;">วันที่คุณเลือกตรงกับวันหยุด</h2>
+        <p style="margin-bottom:20px; font-size:1.05em; color:#555;">
+            รายการของ <b id="holidayModalDate" style="color:#333;"></b> <br>เป็นวันหยุดตามประเพณีหรือวันหยุดสุดสัปดาห์ คุณต้องการบันทึกเวลา จริงหรือไม่?
+        </p>
+        <div style="display:flex; justify-content:center; gap:15px; flex-wrap:wrap;">
+            <button class="btn btn-danger" onclick="resetHolidayManHour()" style="flex:1; min-width:180px; font-size:1em; padding:10px;">รีเซ็ตเวลาในวันนั้นเป็น 0</button>
+            <button class="btn btn-success" onclick="confirmHolidayManHour()" style="flex:1; min-width:180px; font-size:1em; padding:10px;">ยืนยันบันทึกเวลา</button>
+        </div>
+    </div>
+</div>
+
+<!-- Modal เลือกรายการนำเข้าจาก Excel -->
+<div id="excelImportModal" class="modal-overlay">
+    <div class="modal-box">
+        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #ddd; padding-bottom:10px; margin-bottom:12px;">
+            <h3 style="margin:0; color:var(--primary-color);">📥 เลือกรายการงานที่ต้องการนำเข้า (อ่านพบ <span id="importTotalCount">0</span> รายการ)</h3>
+            <button class="btn btn-danger" onclick="closeExcelModal()" style="padding:4px 10px; font-size:1em;">✖</button>
+        </div>
+        
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px; background:#f8f9fa; padding:10px; border-radius:6px; border:1px solid #e9ecef;">
+            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                <strong style="font-size:0.85em;">เลือกด่วน:</strong>
+                <button type="button" class="btn btn-info btn-xs" style="margin:0;" onclick="selectImportRows('active')">เฉพาะงานที่กำลังทำ (ใหม่)</button>
+                <button type="button" class="btn btn-secondary btn-xs" onclick="selectImportRows('all_new')">งานใหม่ทั้งหมด</button>
+                <button type="button" class="btn btn-secondary btn-xs" onclick="selectImportRows('all')">เลือกทั้งหมด</button>
+                <button type="button" class="btn btn-danger btn-xs" onclick="selectImportRows('none')">ล้างที่เลือก</button>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center; flex:1; justify-content:flex-end; min-width:260px;">
+                <select id="importStatusFilter" onchange="filterImportModalTable()" style="padding:6px; border:1px solid #ccc; border-radius:4px; font-size:0.85em;">
+                    <option value="ALL">-- แสดงทุกสถานะ --</option>
+                </select>
+                <input type="text" id="importSearchInput" placeholder="🔍 ค้นหาชื่องาน / เลข PM..." oninput="filterImportModalTable()" style="padding:6px 10px; border:1px solid #ccc; border-radius:4px; width:200px; font-size:0.85em;">
+            </div>
+        </div>
+
+        <div style="overflow-y:auto; flex-grow:1; border:1px solid #dee2e6; border-radius:4px; max-height:52vh;">
+            <table style="margin:0; width:100%; font-size:0.85em;">
+                <thead>
+                    <tr>
+                        <th width="6%"><input type="checkbox" id="importMasterCheckbox" onchange="toggleMasterImportCheckbox(this)" title="เลือก/ยกเลิกที่แสดงอยู่"></th>
+                        <th width="16%">PM Order</th>
+                        <th width="48%">ชื่องาน</th>
+                        <th width="18%">สถานะรายการ</th>
+                        <th width="12%">สถานะในระบบ</th>
+                    </tr>
+                </thead>
+                <tbody id="importModalTbody">
+                    <!-- Rows generated by JS -->
+                </tbody>
+            </table>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:15px; padding-top:10px; border-top:1px solid #ddd;">
+            <span style="font-size:0.95em; font-weight:bold; color:var(--primary-color);">เลือกไว้: <span id="importSelectedCount">0</span> รายการ</span>
+            <div style="display:flex; gap:10px;">
+                <button type="button" class="btn btn-secondary" onclick="closeExcelModal()">ยกเลิก</button>
+                <button type="button" class="btn btn-success" onclick="confirmExcelImport()" style="padding:8px 20px;">✅ นำเข้ารายการที่เลือก</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <div class="container">
     <h1>ระบบจัดทำ Time Sheet ผู้ปฏิบัติงาน</h1>
-    <p style="text-align: center; color: #666; margin-top: -10px;">(วันทำการ: 7 ชั่วโมง / เช้า 8:00-12:00, บ่าย 13:00-16:00)</p>
+    <p style="text-align: center; color: #666; margin-top: -10px;">(ประมวลผล Man Hour, งานไม่ลง Man Hour และ OT แบบเรียลไทม์)</p>
     
     <div class="top-sections">
         <div class="box-panel">
@@ -361,19 +472,19 @@
                     <select id="monthSelect">
                         <option value="1">มกราคม</option><option value="2">กุมภาพันธ์</option><option value="3">มีนาคม</option>
                         <option value="4">เมษายน</option><option value="5">พฤษภาคม</option><option value="6">มิถุนายน</option>
-                        <option value="7">กรกฎาคม</option><option value="8" selected>สิงหาคม</option><option value="9">กันยายน</option>
+                        <option value="7">กรกฎาคม</option><option value="8">สิงหาคม</option><option value="9">กันยายน</option>
                         <option value="10">ตุลาคม</option><option value="11">พฤศจิกายน</option><option value="12">ธันวาคม</option>
                     </select>
                 </div>
                 <div class="form-group" style="flex: 1;">
                     <label for="yearInput">ปี (พ.ศ.)</label>
-                    <input type="number" id="yearInput" value="2569">
+                    <input type="number" id="yearInput" value="">
                 </div>
                 <div class="form-group" style="flex: 2;">
                     <label for="holidayInput" style="color: var(--danger-color);">
                         วันหยุดตามประเพณี (วันที่)
                         <span class="tooltip tooltip-bottom">ℹ️
-                            <span class="tooltiptext">ระบุวันที่ ที่ตรงกับวันหยุด คั่นด้วยลูกน้ำ (,) เช่น 12, 13 ระบบจะเปลี่ยนสีและล็อกชั่วโมงเป็น 0 ให้อัตโนมัติในตารางด้านล่าง และข้อมูลวันหยุดจะถูกจำไว้แยกตามเดือน</span>
+                            <span class="tooltiptext">ระบุวันที่ ที่ตรงกับวันหยุด คั่นด้วยลูกน้ำ (,) เช่น 12, 13 ระบบจะเปลี่ยนสีและตั้งชั่วโมงเริ่มต้นเป็น 0 ให้อัตโนมัติในตารางด้านล่าง และจำไว้แยกตามเดือน</span>
                         </span>
                     </label>
                     <input type="text" id="holidayInput" placeholder="เช่น 12, 13">
@@ -386,49 +497,49 @@
                 <div>
                     <h3 style="margin-top:0;">2. รายการงานที่ใช้บ่อย</h3>
                     <span class="tooltip">ℹ️
-                        <span class="tooltiptext"><b>หมายเหตุ:</b> รองรับเฉพาะไฟล์ Excel ที่กด <b>Export to Excel (ใบสั่งซ่อม)</b> จากระบบ <b>PM Order Online ของ อบย.</b> เท่านั้น เพื่อดึงชื่องานและ PM Order เข้าสู่รายการโดยอัตโนมัติ</span>
+                        <span class="tooltiptext"><b>หมายเหตุ:</b> รองรับไฟล์ Excel ที่กด <b>Export to Excel (ใบสั่งซ่อม)</b> จากระบบ <b>PM Order Online ของ อบย.</b> เมื่อเลือกไฟล์แล้วจะมีหน้าต่างขึ้นมาให้ติ๊กเลือกรายการที่ต้องการนำเข้าได้ทันที</span>
                     </span>
                 </div>
                 <div style="display: flex; flex-direction: column; align-items: flex-end;">
                     <div class="btn-group">
                         <input type="file" id="excelUpload" accept=".xls,.xlsx" style="display:none;" onchange="handleExcelUpload(event)">
                         <button class="btn btn-info" onclick="document.getElementById('excelUpload').click()" style="margin-bottom: 0;">
-                            <span>📥 นำเข้าจาก Excel</span>
+                            <span>📥 นำเข้าจาก Excel (เลือกรายการได้)</span>
                         </button>
                         <button class="btn btn-danger" onclick="deleteAllTasks()" style="margin-bottom: 0; padding: 6px 12px;">
                             <span>🗑️ ลบทั้งหมด</span>
                         </button>
                     </div>
-                    <small style="color: var(--danger-color); margin-top: 5px; font-size: 0.8em; max-width: 320px; text-align: right; line-height: 1.3;">
-                        *รองรับเฉพาะไฟล์จากระบบ PM Order Online ของ อบย.
+                    <small style="color: var(--danger-color); margin-top: 4px; font-size: 0.78em;">
+                        *เฉพาะไฟล์ Export to Excel จากระบบ PM Order Online ของ อบย. เท่านั้น
                     </small>
                 </div>
             </div>
 
-            <div class="filter-panel" style="margin-top: 10px;">
-                <strong>⚙️ ตัวกรองการนำเข้า (PM Order Online):</strong><br>
-                <label style="cursor: pointer;"><input type="checkbox" id="filterDelivered" checked> กรองงานสถานะ <b>"ส่งมอบงานแล้ว"</b> ออก</label><br>
-                <label style="cursor: pointer;"><input type="checkbox" id="filterCancelled" checked> กรองงานสถานะ <b>"ยกเลิกรายการ"</b> ออก</label>
-            </div>
-
-            <div class="form-group-row">
-                <div class="form-group" style="flex: 2; min-width: 200px;">
+            <div class="form-group-row" style="margin-top: 8px;">
+                <div class="form-group" style="flex: 2; min-width: 180px; margin-bottom: 5px;">
                     <input type="text" id="newTaskName" placeholder="เพิ่มงานแบบกำหนดเอง...">
                 </div>
-                <div class="form-group" style="flex: 1; min-width: 120px;">
+                <div class="form-group" style="flex: 1; min-width: 110px; margin-bottom: 5px;">
                     <input type="text" id="newPMOrder" placeholder="PM Order (ถ้ามี)">
                 </div>
-                <div class="form-group" style="flex: 1; min-width: 140px;">
+                <div class="form-group" style="flex: 1; min-width: 140px; margin-bottom: 5px;">
                     <select id="newTaskCategory">
-                        <option value="งานปกติ">หมวด: งานปกติ</option>
-                        <option value="งานไม่ลง Man Hour">หมวด: งานไม่ลง Man Hour</option>
+                        <option value="งานไม่ลง Man Hour" selected>หมวด: งานไม่ลง Man Hour</option>
+                        <option value="เวลาปกติ">หมวด: เวลาปกติ</option>
                     </select>
                 </div>
-                <button class="btn" onclick="addTask()" style="margin-bottom: 10px;">+ เพิ่ม</button>
+                <button class="btn" onclick="addTask()" style="margin-bottom: 5px;">+ เพิ่ม</button>
             </div>
             
             <div class="task-list" id="savedTaskList"></div>
         </div>
+    </div>
+
+    <!-- Toggle OT Mode Button -->
+    <div style="display: flex; justify-content: flex-end; margin-bottom: 10px; align-items: center; gap: 15px;">
+        <span style="font-size:0.85em; color:#666;">*กดปุ่มด้านขวา หากต้องการลงเวลา OT เพิ่มเติมในเดือนนี้ 👉</span>
+        <button class="btn btn-warning" id="btnToggleOT" onclick="toggleOTMode()" style="padding: 10px 20px; font-weight:bold; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">⏱️ เปิดโหมด OT (ซ่อนอยู่)</button>
     </div>
 
     <datalist id="taskDatalist"></datalist>
@@ -437,18 +548,22 @@
         <table id="timesheetTable">
             <thead>
                 <tr>
-                    <th width="4%">วันที่</th>
-                    <th width="6%">วัน</th>
+                    <th width="3%">วันที่</th>
+                    <th width="5%">วัน</th>
                     <th width="20%">
-                        รายละเอียดงาน เช้า (8:00-12:00)
-                        <span class="tooltip tooltip-bottom">ℹ️<span class="tooltiptext"><b>Drag to Copy:</b> คลิกค้างที่จุดวงกลมสีน้ำเงินมุมขวาล่างของช่องข้อมูล แล้วลากลงมาเพื่อคัดลอกข้อมูลไปยังวันอื่นๆ ได้ทันที และข้อมูลทั้งหมดในตารางจะถูกบันทึกอัตโนมัติ (Auto-save) ทันทีที่คุณพิมพ์</span></span>
+                        รายละเอียดงาน เช้า
+                        <span class="tooltip tooltip-bottom">ℹ️<span class="tooltiptext"><b>Drag to Copy:</b> คลิกค้างที่จุดสีน้ำเงินมุมขวาล่างของช่องข้อมูล แล้วลากลงมาเพื่อคัดลอกไปยังวันอื่นๆ ได้ทันที</span></span>
                     </th>
-                    <th width="10%">PM Order (เช้า)</th>
-                    <th width="20%">รายละเอียดงาน บ่าย (13:00-16:00)</th>
-                    <th width="10%">PM Order (บ่าย)</th>
-                    <th width="12%">สถานะ/ความเร่งด่วน</th>
-                    <th width="10%">ชั่วโมงรวม</th>
-                    <th width="8%">เคลียร์</th>
+                    <th width="8%">PM (เช้า)</th>
+                    <th width="20%">รายละเอียดงาน บ่าย</th>
+                    <th width="8%">PM (บ่าย)</th>
+                    
+                    <!-- OT Column (Hidden by default) -->
+                    <th width="21%" class="th-ot ot-column">รายการ OT (ล่วงเวลา/วันหยุด)</th>
+                    
+                    <th width="8%">สถานะ/ความเร่งด่วน</th>
+                    <th width="4%">รวม</th>
+                    <th width="3%">ล้าง</th>
                 </tr>
             </thead>
             <tbody>
@@ -463,22 +578,35 @@
     </div>
 
     <div class="summary-container" id="summaryContainer">
-        <h2>สรุปการใช้เวลาแยกตามงาน / PM Order (คำนวณแบบ Real-time)</h2>
+        <h2>สรุปการใช้เวลาแยกตามหมวดหมู่ / PM Order (คำนวณแบบ Real-time)</h2>
         <table id="summaryTable">
             <thead>
                 <tr>
-                    <th>หมวดหมู่</th>
-                    <th>PM Order / ชื่องาน</th>
-                    <th>จำนวนชั่วโมงรวม (ชม.)</th>
+                    <th width="20%">หมวดหมู่ / ประเภทเวลา</th>
+                    <th width="15%">PM Order</th>
+                    <th width="50%">ชื่องาน</th>
+                    <th width="15%">จำนวนชั่วโมงรวม (ชม.)</th>
                 </tr>
             </thead>
             <tbody>
                 <!-- Summary rows -->
             </tbody>
             <tfoot>
+                <tr style="background-color: #e8f4f8;">
+                    <th colspan="3" style="text-align: right; background-color: #e8f4f8; color: #0056b3;">รวมเวลาปกติ (คิด Man Hour)</th>
+                    <th id="totalNormalHoursSummary" style="background-color: #e8f4f8; color: #0056b3; font-size: 1.05em;">0.00</th>
+                </tr>
+                <tr style="background-color: #f8f9fa;">
+                    <th colspan="3" style="text-align: right; background-color: #e2e3e5; color: #383d41;">รวมงานไม่ลง Man Hour (ลา / ประชุม / อบรม / วันหยุด ฯลฯ)</th>
+                    <th id="totalNonManHourSummary" style="background-color: #e2e3e5; color: #383d41; font-size: 1.05em;">0.00</th>
+                </tr>
+                <tr style="background-color: #f3e8ff;">
+                    <th colspan="3" style="text-align: right; background-color: #ede2ff; color: #6f42c1;">รวมชั่วโมง OT ทั้งหมด</th>
+                    <th id="totalOTHoursSummary" style="background-color: #ede2ff; color: #6f42c1; font-size: 1.05em;">0.00</th>
+                </tr>
                 <tr>
-                    <th colspan="2" style="text-align: right;">รวมทั้งหมด</th>
-                    <th id="totalHoursSummary">0</th>
+                    <th colspan="3" style="text-align: right;">รวมชั่วโมงทั้งหมดทุกหมวดหมู่</th>
+                    <th id="totalHoursSummary" style="font-size: 1.15em;">0.00</th>
                 </tr>
             </tfoot>
         </table>
@@ -486,17 +614,59 @@
 </div>
 
 <script>
-    const profileFields = ['employeeName', 'employeeId', 'department', 'division'];
+    // --- 1. Toggle OT Mode ---
+    let isOTMode = false;
+    function toggleOTMode() {
+        isOTMode = !isOTMode;
+        const table = document.getElementById('timesheetTable');
+        const btn = document.getElementById('btnToggleOT');
+        if (isOTMode) {
+            table.classList.add('show-ot');
+            btn.innerHTML = '⏱️ ปิดโหมด OT';
+            btn.classList.replace('btn-warning', 'btn-secondary');
+        } else {
+            table.classList.remove('show-ot');
+            btn.innerHTML = '⏱️ เปิดโหมด OT (ซ่อนอยู่)';
+            btn.classList.replace('btn-secondary', 'btn-warning');
+        }
+    }
+
+    // --- 2. ตั้งค่าเดือนและปีปัจจุบันเป็น Default ---
+    window.onload = function() {
+        const today = new Date();
+        const currentMonth = today.getMonth() + 1;
+        const currentYearBE = today.getFullYear() + 543;
+        
+        if (!localStorage.getItem('ts_month_initialized')) {
+            document.getElementById('monthSelect').value = currentMonth.toString();
+            document.getElementById('yearInput').value = currentYearBE.toString();
+            localStorage.setItem('ts_month_initialized', 'true');
+        } else {
+            const savedYear = localStorage.getItem('ts_yearInput');
+            if(savedYear) document.getElementById('yearInput').value = savedYear;
+            const savedMonth = localStorage.getItem('ts_monthSelect');
+            if(savedMonth) document.getElementById('monthSelect').value = savedMonth;
+        }
+        
+        setTimeout(() => {
+            loadHolidayData();
+            generateTableRows();
+        }, 100);
+    };
+
+    // --- 3. ระบบจัดการโปรไฟล์ผู้ใช้ (Auto-save Profile) ---
+    const profileFields = ['employeeName', 'employeeId', 'department', 'division', 'monthSelect', 'yearInput'];
     profileFields.forEach(field => {
         const el = document.getElementById(field);
         if(el) {
-            el.value = localStorage.getItem('ts_' + field) || '';
-            el.addEventListener('input', () => {
-                localStorage.setItem('ts_' + field, el.value);
-            });
+            const savedVal = localStorage.getItem('ts_' + field);
+            if(savedVal) el.value = savedVal; 
+            el.addEventListener('input', () => localStorage.setItem('ts_' + field, el.value));
+            el.addEventListener('change', () => localStorage.setItem('ts_' + field, el.value));
         }
     });
 
+    // --- 4. ระบบวันหยุด (แยกตามเดือน/ปี) ---
     function loadHolidayData() {
         const m = document.getElementById('monthSelect').value;
         const y = document.getElementById('yearInput').value;
@@ -509,8 +679,11 @@
         const y = document.getElementById('yearInput').value;
         localStorage.setItem(`holiday_${y}_${m}`, this.value);
     });
+    document.getElementById('monthSelect').addEventListener('change', () => { loadHolidayData(); generateTableRows(); });
+    document.getElementById('yearInput').addEventListener('change', () => { loadHolidayData(); generateTableRows(); });
     document.getElementById('holidayInput').addEventListener('change', generateTableRows);
 
+    // --- 5. ระบบ Auto-save ตารางลงเวลา ---
     function saveTimesheetData() {
         const month = document.getElementById('monthSelect').value;
         const year = document.getElementById('yearInput').value;
@@ -520,6 +693,17 @@
 
         rows.forEach((row, index) => {
             const day = index + 1;
+            const otEntries = row.querySelectorAll('.ot-entry');
+            const otList = [];
+            otEntries.forEach(entry => {
+                otList.push({
+                    task: entry.querySelector('.task-ot').value,
+                    pm: entry.querySelector('.pm-ot').value,
+                    type: entry.querySelector('.ot-type').value,
+                    hrs: entry.querySelector('.ot-slider').value
+                });
+            });
+
             data[day] = {
                 mTask: row.querySelector('[data-fill="morning"]').value,
                 mPm: row.querySelector('[data-fill="pm-morning"]').value,
@@ -527,13 +711,19 @@
                 aTask: row.querySelector('[data-fill="afternoon"]').value,
                 aPm: row.querySelector('[data-fill="pm-afternoon"]').value,
                 aHrs: row.querySelector('.a-slider').value,
-                status: row.querySelector('[data-fill="status"]').value
+                otList: otList,
+                status: row.querySelector('[data-fill="status"]').value,
+                confirmed: row.getAttribute('data-confirmed') || ''
             };
         });
         localStorage.setItem(key, JSON.stringify(data));
     }
 
-    document.getElementById('timesheetTable').addEventListener('input', saveTimesheetData);
+    document.getElementById('timesheetTable').addEventListener('input', (e) => {
+        if (!e.target.classList.contains('m-slider') && !e.target.classList.contains('a-slider') && !e.target.classList.contains('ot-slider')) {
+            saveTimesheetData();
+        }
+    });
     document.getElementById('timesheetTable').addEventListener('change', saveTimesheetData);
 
     const defaultNonManHourTasks = [
@@ -552,24 +742,16 @@
         needSave = true;
     } else {
         tasks.forEach(t => {
-            if (!t.category) {
-                t.category = 'งานปกติ';
-                needSave = true;
-            }
+            if (!t.category || t.category === 'งานปกติ') { t.category = 'เวลาปกติ'; needSave = true; }
         });
         defaultNonManHourTasks.forEach(dt => {
-            if (!tasks.find(t => t.name === dt.name)) {
-                tasks.push(dt);
-                needSave = true;
-            }
+            if (!tasks.find(t => t.name === dt.name)) { tasks.push(dt); needSave = true; }
         });
     }
 
     if (needSave) saveTasksToStorage();
 
-    function saveTasksToStorage() {
-        localStorage.setItem('myTimesheetTasks', JSON.stringify(tasks));
-    }
+    function saveTasksToStorage() { localStorage.setItem('myTimesheetTasks', JSON.stringify(tasks)); }
 
     function renderTaskList() {
         const listEl = document.getElementById('savedTaskList');
@@ -577,13 +759,13 @@
         listEl.innerHTML = '';
         datalistEl.innerHTML = '';
 
-        const categories = ["งานปกติ", "งานไม่ลง Man Hour"];
+        const categories = ["งานไม่ลง Man Hour", "เวลาปกติ"];
         categories.forEach(cat => {
             const catTasks = tasks.filter(t => t.category === cat);
             if (catTasks.length > 0) {
                 const header = document.createElement('div');
                 header.className = 'task-category-header';
-                header.innerText = cat;
+                header.innerText = `${cat} (${catTasks.length})`;
                 listEl.appendChild(header);
 
                 catTasks.forEach(task => {
@@ -618,6 +800,7 @@
             tasks.push({ id: Date.now(), name: name, pm: pm, category: category });
             saveTasksToStorage();
             renderTaskList();
+            generateSummary();
             nameInput.value = '';
             pmInput.value = '';
             nameInput.focus();
@@ -631,76 +814,307 @@
             tasks = tasks.filter(t => t.id !== id);
             saveTasksToStorage();
             renderTaskList();
+            generateSummary();
         }
     }
 
     function deleteAllTasks() {
         if(tasks.length === 0) return alert('ไม่มีรายการงานให้ลบ');
-        if(confirm('⚠️ คุณแน่ใจหรือไม่ว่าต้องการ "ลบรายการงานทั้งหมด" ที่บันทึกไว้? (การกระทำนี้ไม่สามารถย้อนกลับได้)')) {
+        if(confirm('⚠️ คุณแน่ใจหรือไม่ว่าต้องการ "ลบรายการงานทั้งหมด" ที่บันทึกไว้? (ระบบจะคงเหลือไว้เฉพาะหมวดงานไม่ลง Man Hour พื้นฐาน)')) {
             tasks = [...defaultNonManHourTasks];
             saveTasksToStorage();
             renderTaskList();
+            generateSummary();
         }
+    }
+
+    // --- 6. ระบบซ่อมแซม XML และอ่านไฟล์ Excel จาก PM Order Online (V26 Fix) ---
+    let pendingExcelItems = [];
+
+    // ฟังก์ชันสำรองสำหรับแกะข้อมูลจาก XML โดยตรง กรณีไฟล์มีแท็กไม่ตรงมาตรฐาน
+    function parseSheetXMLDirectly(xmlStr) {
+        const parser = new DOMParser();
+        const xmlDoc = parser.parseFromString(xmlStr, "text/xml");
+        const rowNodes = xmlDoc.getElementsByTagName("row");
+        if (!rowNodes || rowNodes.length === 0) return [];
+
+        const headers = {};
+        const result = [];
+
+        for (let i = 0; i < rowNodes.length; i++) {
+            const cells = rowNodes[i].getElementsByTagName("c");
+            const rowVals = {};
+            for (let j = 0; j < cells.length; j++) {
+                const cell = cells[j];
+                const ref = cell.getAttribute("r") || "";
+                const colMatch = ref.match(/^[A-Z]+/);
+                const colLetter = colMatch ? colMatch[0] : `COL_${j}`;
+                rowVals[colLetter] = (cell.textContent || "").trim();
+            }
+
+            if (i === 0) {
+                for (let col in rowVals) {
+                    headers[col] = rowVals[col];
+                }
+            } else {
+                const obj = {};
+                for (let col in rowVals) {
+                    const hName = headers[col] || col;
+                    obj[hName] = rowVals[col];
+                }
+                if (Object.keys(obj).length > 0) result.push(obj);
+            }
+        }
+        return result;
+    }
+
+    async function extractExcelRowsRobust(arrayBuffer) {
+        let json = [];
+        let rawSheetXml = "";
+
+        // ขั้นที่ 1: ใช้ JSZip ลบช่องว่างส่วนเกินในแท็ก XML (<is >, <v >, <c  >) ที่ระบบ PM Order Online สร้างขึ้น
+        if (typeof JSZip !== 'undefined') {
+            try {
+                const zip = await JSZip.loadAsync(arrayBuffer);
+                const xmlFiles = Object.keys(zip.files).filter(p => p.startsWith('xl/worksheets/sheet') && p.endsWith('.xml'));
+                for (const path of xmlFiles) {
+                    let content = await zip.file(path).async('string');
+                    if (!rawSheetXml) rawSheetXml = content;
+                    // ลบช่องว่างก่อนเครื่องหมาย > และช่องว่างซ้ำหลังชื่อแท็ก
+                    content = content
+                        .replace(/<([a-zA-Z0-9_:]+)\s+>/g, '<$1>')
+                        .replace(/<\/([a-zA-Z0-9_:]+)\s+>/g, '</$1>')
+                        .replace(/<([a-zA-Z0-9_:]+)\s{2,}/g, '<$1 ');
+                    zip.file(path, content);
+                }
+                const cleanedBuffer = await zip.generateAsync({ type: 'uint8array' });
+                const workbook = XLSX.read(cleanedBuffer, { type: 'array' });
+                const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+                json = XLSX.utils.sheet_to_json(worksheet);
+            } catch (zipErr) {
+                console.warn("JSZip sanitize fallback:", zipErr);
+            }
+        }
+
+        // ขั้นที่ 2: หากยังไม่ได้ข้อมูล ให้ลองอ่านด้วย SheetJS ปกติ
+        if (!json || json.length === 0) {
+            try {
+                const workbook = XLSX.read(new Uint8Array(arrayBuffer), { type: 'array' });
+                const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+                json = XLSX.utils.sheet_to_json(worksheet);
+            } catch (e) {
+                console.warn("Standard SheetJS fallback:", e);
+            }
+        }
+
+        // ขั้นที่ 3: หาก SheetJS อ่านค่าเซลล์ไม่ได้เลย ให้แกะจาก XML โดยตรง
+        const hasValidTaskKey = json.some(r => Object.keys(r).some(k => k.replace(/\s+/g, '').includes('ชื่องาน')));
+        if ((!json || json.length === 0 || !hasValidTaskKey) && rawSheetXml) {
+            json = parseSheetXMLDirectly(rawSheetXml);
+        }
+
+        return json;
     }
 
     function handleExcelUpload(event) {
         const file = event.target.files[0];
         if (!file) return;
-        
-        const filterDelivered = document.getElementById('filterDelivered').checked;
-        const filterCancelled = document.getElementById('filterCancelled').checked;
 
         const reader = new FileReader();
-        reader.onload = function(e) {
+        reader.onload = async function(e) {
             try {
-                const data = new Uint8Array(e.target.result);
-                const workbook = XLSX.read(data, {type: 'array'});
-                const worksheet = workbook.Sheets[workbook.SheetNames[0]];
-                const json = XLSX.utils.sheet_to_json(worksheet);
+                const json = await extractExcelRowsRobust(e.target.result);
 
-                let addedCount = 0;
-                let skippedCount = 0;
+                pendingExcelItems = [];
+                const statusesInFile = new Set();
 
-                json.forEach(row => {
-                    const taskName = row['ชื่องาน'];
-                    let pmOrder = row['ใบสั่งซ่อม (แม่)'] || row['ใบสั่งซ่อม (ลูก)'] || '';
-                    const statusStr = (row['สถานะรายการ'] || '').toString().trim();
+                json.forEach((row, idx) => {
+                    let taskName = '';
+                    let pmOrder = '';
+                    let statusStr = '';
                     
+                    for (let key in row) {
+                        let cleanKey = key.replace(/\s+/g, '').replace(/\n/g, '');
+                        if (cleanKey.includes('ชื่องาน')) taskName = String(row[key] || '').trim();
+                        else if (cleanKey.includes('ใบสั่งซ่อม(แม่)') && row[key]) pmOrder = row[key];
+                        else if (cleanKey.includes('ใบสั่งซ่อม(ลูก)') && !pmOrder && row[key]) pmOrder = row[key];
+                        else if (cleanKey.includes('สถานะรายการ')) statusStr = String(row[key] || '').trim();
+                    }
+
                     if (taskName) {
-                        if (filterDelivered && statusStr.includes('ส่งมอบงานแล้ว')) { skippedCount++; return; }
-                        if (filterCancelled && statusStr.includes('ยกเลิกรายการ')) { skippedCount++; return; }
-
                         if (typeof pmOrder === 'number') pmOrder = Math.floor(pmOrder).toString();
-                        else if (typeof pmOrder === 'string') pmOrder = pmOrder.replace('.0', '').trim();
+                        else if (typeof pmOrder === 'string') pmOrder = pmOrder.replace(/\.0$/, '').trim();
+                        else pmOrder = '';
 
-                        if (!tasks.find(t => t.name === taskName.trim())) {
-                            tasks.push({ 
-                                id: Date.now() + Math.random(), 
-                                name: taskName.trim(), 
-                                pm: pmOrder,
-                                category: 'งานปกติ'
-                            });
-                            addedCount++;
-                        }
+                        if (!statusStr) statusStr = 'ไม่ระบุสถานะ';
+                        statusesInFile.add(statusStr);
+
+                        const existingTask = tasks.find(t => t.name === taskName);
+                        const isDup = !!existingTask;
+                        const isActiveStatus = !statusStr.includes('ส่งมอบงานแล้ว') && !statusStr.includes('ยกเลิกรายการ');
+
+                        pendingExcelItems.push({
+                            idx: idx,
+                            name: taskName,
+                            pm: pmOrder,
+                            status: statusStr,
+                            isDup: isDup,
+                            isActive: isActiveStatus,
+                            selected: !isDup && isActiveStatus
+                        });
                     }
                 });
 
-                if (addedCount > 0) {
-                    saveTasksToStorage();
-                    renderTaskList();
-                    alert(`นำเข้าข้อมูลสำเร็จ!\n- เพิ่มงานใหม่ ${addedCount} รายการ\n- กรองออก ${skippedCount} รายการ`);
+                if (pendingExcelItems.length === 0) {
+                    alert('ไม่พบรายการงานในไฟล์ Excel นี้ กรุณาตรวจสอบคอลัมน์ "ชื่องาน"');
                 } else {
-                    alert(`ไม่มีรายการใหม่ถูกเพิ่ม (อาจมีอยู่แล้ว หรือถูกกรองออกทั้งหมด)`);
+                    if (!pendingExcelItems.some(it => it.selected)) {
+                        pendingExcelItems.forEach(it => {
+                            if (!it.isDup) it.selected = true;
+                        });
+                    }
+                    openExcelModal(Array.from(statusesInFile));
                 }
             } catch (error) {
                 console.error(error);
-                alert('เกิดข้อผิดพลาดในการอ่านไฟล์ Excel (ตรวจสอบว่าเป็นไฟล์ที่ Export มาจากระบบ PM Order Online ของ อบย. จริงหรือไม่)');
+                alert('เกิดข้อผิดพลาดในการอ่านไฟล์ Excel');
             }
             event.target.value = '';
         };
         reader.readAsArrayBuffer(file);
     }
 
+    function openExcelModal(statuses) {
+        document.getElementById('importTotalCount').innerText = pendingExcelItems.length;
+        document.getElementById('importSearchInput').value = '';
+        
+        const statusSelect = document.getElementById('importStatusFilter');
+        statusSelect.innerHTML = '<option value="ALL">-- แสดงทุกสถานะ (' + pendingExcelItems.length + ') --</option>';
+        statuses.forEach(st => {
+            const count = pendingExcelItems.filter(i => i.status === st).length;
+            const opt = document.createElement('option');
+            opt.value = st;
+            opt.innerText = `${st} (${count})`;
+            statusSelect.appendChild(opt);
+        });
+
+        renderImportModalTable();
+        document.getElementById('excelImportModal').style.display = 'flex';
+    }
+
+    function closeExcelModal() {
+        document.getElementById('excelImportModal').style.display = 'none';
+        pendingExcelItems = [];
+    }
+
+    function isImportItemVisible(item) {
+        const statusFilter = document.getElementById('importStatusFilter').value;
+        const searchTerm = document.getElementById('importSearchInput').value.trim().toLowerCase();
+        if (statusFilter !== 'ALL' && item.status !== statusFilter) return false;
+        if (searchTerm && !item.name.toLowerCase().includes(searchTerm) && !item.pm.toLowerCase().includes(searchTerm)) return false;
+        return true;
+    }
+
+    function renderImportModalTable() {
+        const tbody = document.getElementById('importModalTbody');
+        tbody.innerHTML = '';
+
+        let visibleItems = [];
+        pendingExcelItems.forEach((item, index) => {
+            if (!isImportItemVisible(item)) return;
+            visibleItems.push(item);
+
+            const tr = document.createElement('tr');
+            if (item.isDup) tr.style.backgroundColor = '#f8f9fa';
+            tr.innerHTML = `
+                <td style="vertical-align:middle;">
+                    <input type="checkbox" class="import-row-cb" data-idx="${index}" ${item.selected ? 'checked' : ''} onchange="toggleImportRow(${index}, this.checked)">
+                </td>
+                <td style="vertical-align:middle; font-weight:bold; color:var(--primary-color);">${item.pm || '-'}</td>
+                <td style="text-align:left; vertical-align:middle;">${item.name}</td>
+                <td style="vertical-align:middle;"><span class="badge badge-status">${item.status}</span></td>
+                <td style="vertical-align:middle;">
+                    ${item.isDup ? '<span class="badge badge-dup">มีในระบบแล้ว</span>' : '<span class="badge badge-new">รายการใหม่</span>'}
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+
+        const masterCb = document.getElementById('importMasterCheckbox');
+        masterCb.checked = visibleItems.length > 0 && visibleItems.every(i => i.selected);
+        updateImportSelectedCount();
+    }
+
+    function filterImportModalTable() {
+        renderImportModalTable();
+    }
+
+    function toggleImportRow(index, checked) {
+        if (pendingExcelItems[index]) {
+            pendingExcelItems[index].selected = checked;
+        }
+        updateImportSelectedCount();
+    }
+
+    function toggleMasterImportCheckbox(cb) {
+        const checked = cb.checked;
+        pendingExcelItems.forEach(item => {
+            if (isImportItemVisible(item)) {
+                item.selected = checked;
+            }
+        });
+        renderImportModalTable();
+    }
+
+    function selectImportRows(mode) {
+        pendingExcelItems.forEach(item => {
+            if (mode === 'all') item.selected = true;
+            else if (mode === 'none') item.selected = false;
+            else if (mode === 'all_new') item.selected = !item.isDup;
+            else if (mode === 'active') item.selected = !item.isDup && item.isActive;
+        });
+        renderImportModalTable();
+    }
+
+    function updateImportSelectedCount() {
+        const count = pendingExcelItems.filter(i => i.selected).length;
+        document.getElementById('importSelectedCount').innerText = count;
+    }
+
+    function confirmExcelImport() {
+        const selectedItems = pendingExcelItems.filter(i => i.selected);
+        if (selectedItems.length === 0) {
+            alert('กรุณาติ๊กเลือกรายการที่ต้องการนำเข้าอย่างน้อย 1 รายการครับ');
+            return;
+        }
+
+        let addedCount = 0;
+        let updatedCount = 0;
+
+        selectedItems.forEach(item => {
+            const existing = tasks.find(t => t.name === item.name);
+            if (!existing) {
+                tasks.push({
+                    id: Date.now() + Math.random(),
+                    name: item.name,
+                    pm: item.pm || '',
+                    category: 'เวลาปกติ'
+                });
+                addedCount++;
+            } else if (item.pm && existing.pm !== item.pm) {
+                existing.pm = item.pm;
+                updatedCount++;
+            }
+        });
+
+        saveTasksToStorage();
+        renderTaskList();
+        generateSummary();
+        closeExcelModal();
+        alert(`✅ นำเข้าข้อมูลสำเร็จ!\n- เพิ่มรายการงานใหม่: ${addedCount} รายการ` + (updatedCount > 0 ? `\n- อัปเดตเลข PM Order งานเดิม: ${updatedCount} รายการ` : ''));
+    }
+
+    // --- 7. ฟังก์ชันจัดการตารางและการเลือกงาน ---
     function toggleClear(input) {
         const clearIcon = input.nextElementSibling;
         if (clearIcon && clearIcon.classList.contains('clear-icon')) {
@@ -717,56 +1131,183 @@
         input.focus();
     }
 
-    function handleTaskSelect(inputElement, timeSlot) {
-        const selectedValue = inputElement.value;
-        const matchedTask = tasks.find(t => t.name === selectedValue);
-        const row = inputElement.closest('tr');
+    function handleTaskSelect(inputElem, timeSlot) {
+        const val = inputElem.value;
+        const matchedTask = tasks.find(t => t.name === val || t.id === val);
+        const row = inputElem.closest('tr');
+        
+        let sliderClass = '.m-slider';
+        if (timeSlot === 'afternoon') sliderClass = '.a-slider';
+        
+        const slider = row.querySelector(sliderClass);
+        slider.disabled = false;
         
         if (matchedTask) {
+            inputElem.value = matchedTask.name;
             const pmInput = row.querySelector(`[data-fill="pm-${timeSlot}"]`);
             if (!pmInput.value && matchedTask.pm) {
                 pmInput.value = matchedTask.pm;
                 pmInput.dispatchEvent(new Event('input', { bubbles: true }));
             }
             
-            const slider = timeSlot === 'morning' ? row.querySelector('.m-slider') : row.querySelector('.a-slider');
-            if(matchedTask.category === 'งานไม่ลง Man Hour') {
-                slider.value = 0;
-                slider.disabled = true;
-            } else {
-                slider.disabled = false;
-                if (slider.value == 0 && !row.style.backgroundColor) { 
-                    slider.value = timeSlot === 'morning' ? 4 : 3;
-                }
+            if (parseFloat(slider.value) === 0 && matchedTask.name !== 'วันหยุดตามประเพณี') { 
+                slider.value = timeSlot === 'morning' ? 4 : 3;
             }
             updateRowHours(slider);
         } else {
-            const slider = timeSlot === 'morning' ? row.querySelector('.m-slider') : row.querySelector('.a-slider');
-            if(slider) {
-                slider.disabled = false;
-                updateRowHours(slider);
-            }
+            updateRowHours(slider);
         }
+    }
+
+    function handleTaskSelectOT(inputElem) {
+        const val = inputElem.value;
+        const matchedTask = tasks.find(t => t.name === val);
+        const entry = inputElem.closest('.ot-entry');
+        const slider = entry.querySelector('.ot-slider');
+        slider.disabled = false;
+        
+        if (matchedTask) {
+            inputElem.value = matchedTask.name;
+            const pmInput = entry.querySelector('.pm-ot');
+            if (!pmInput.value && matchedTask.pm) pmInput.value = matchedTask.pm;
+        }
+        updateRowHours(slider);
+    }
+
+    function createOTEntryHTML(task='', pm='', type='OT x1.5', hrs=0, hideDel=false) {
+        const delBtn = hideDel ? '' : `<button class="btn-danger" style="position:absolute; right:2px; top:2px; padding:0 4px; font-size:10px; border-radius:3px;" onclick="this.closest('.ot-entry').remove(); updateRowHours(document.querySelector('#timesheetTable tbody tr'), true); saveTimesheetData();">✖</button>`;
+        return `
+        <div class="ot-entry" style="border: 1px dashed #bbb; padding: 6px; margin-bottom: 6px; border-radius: 4px; position:relative; background:#fff;">
+            ${delBtn}
+            <div class="input-wrapper" style="width: 100%;">
+                <input type="text" list="taskDatalist" class="task-ot" placeholder="งาน OT..." value="${task}" oninput="handleTaskSelectOT(this)">
+            </div>
+            <div class="input-wrapper" style="width: 100%; margin-top:2px;">
+                <input type="text" class="pm-ot" placeholder="PM OT" value="${pm}">
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-top:4px;">
+                <select class="ot-type" onchange="updateRowHours(this); saveTimesheetData();" style="width:40%; padding:2px; font-size:0.85em;">
+                    <option value="OT x1" ${type==='OT x1'?'selected':''}>OT x1</option>
+                    <option value="OT x1.5" ${type==='OT x1.5'?'selected':''}>OT x1.5</option>
+                    <option value="OT x2" ${type==='OT x2'?'selected':''}>OT x2</option>
+                    <option value="OT x3" ${type==='OT x3'?'selected':''}>OT x3</option>
+                </select>
+                <div class="slider-container" style="width:58%; padding:0;">
+                    <input type="range" class="ot-slider" min="0" max="12" step="0.5" value="${hrs}" oninput="updateRowHours(this, false)" onchange="saveTimesheetData()">
+                    <span class="hour-val ot-val-color" style="width:25px;"><span class="ot-val">${hrs}</span></span>
+                </div>
+            </div>
+        </div>
+        `;
+    }
+
+    function addOTEntry(btn) {
+        const container = btn.previousElementSibling;
+        container.insertAdjacentHTML('beforeend', createOTEntryHTML('', '', 'OT x1.5', 0, false));
+    }
+
+    // --- 8. Holiday Modal Logic ---
+    let pendingHolidayRows = new Set();
+    let isModalOpen = false;
+    let pendingHolidayRow = null;
+
+    function processNextPendingHoliday() {
+        if (pendingHolidayRows.size === 0) {
+            isModalOpen = false;
+            document.getElementById('holidayModal').style.display = 'none';
+            generateSummary();
+            saveTimesheetData();
+            return;
+        }
+        isModalOpen = true;
+        const row = pendingHolidayRows.values().next().value;
+        pendingHolidayRow = row;
+        
+        const dateNum = row.cells[0].innerText;
+        const dayStr = row.cells[1].innerText;
+        document.getElementById('holidayModalDate').innerText = `วันที่ ${dateNum} (${dayStr})`;
+        
+        document.getElementById('holidayModal').style.display = 'flex';
+    }
+
+    function confirmHolidayManHour() {
+        if (!pendingHolidayRow) return;
+        pendingHolidayRow.setAttribute('data-confirmed', 'true');
+        pendingHolidayRows.delete(pendingHolidayRow);
+        processNextPendingHoliday();
+    }
+
+    function resetHolidayManHour() {
+        if (!pendingHolidayRow) return;
+        const mSlider = pendingHolidayRow.querySelector('.m-slider');
+        const aSlider = pendingHolidayRow.querySelector('.a-slider');
+        
+        mSlider.value = 0;
+        aSlider.value = 0;
+        pendingHolidayRow.querySelector('.m-val').innerText = '0';
+        pendingHolidayRow.querySelector('.a-val').innerText = '0';
+        
+        const otSliders = pendingHolidayRow.querySelectorAll('.ot-slider');
+        const otVals = pendingHolidayRow.querySelectorAll('.ot-val');
+        otSliders.forEach((sl, idx) => {
+            sl.value = 0;
+            if(otVals[idx]) otVals[idx].innerText = '0';
+        });
+        
+        const totalText = pendingHolidayRow.querySelector('.total-text');
+        totalText.innerText = '0';
+        totalText.classList.add('zero');
+        
+        pendingHolidayRow.removeAttribute('data-confirmed');
+        pendingHolidayRows.delete(pendingHolidayRow);
+        processNextPendingHoliday();
     }
 
     function updateRowHours(element, doSummary = true) {
         const row = element.closest('tr');
+        if (!row) {
+            if (doSummary) generateSummary();
+            return;
+        }
+
         const mSlider = row.querySelector('.m-slider');
         const aSlider = row.querySelector('.a-slider');
+        
         const mVal = row.querySelector('.m-val');
         const aVal = row.querySelector('.a-val');
         const totalText = row.querySelector('.total-text');
         
+        const mHrs = parseFloat(mSlider.value) || 0;
+        const aHrs = parseFloat(aSlider.value) || 0;
+        
+        let oHrs = 0;
+        const otSliders = row.querySelectorAll('.ot-slider');
+        const otVals = row.querySelectorAll('.ot-val');
+        otSliders.forEach((sl, idx) => {
+            const v = parseFloat(sl.value) || 0;
+            oHrs += v;
+            if(otVals[idx]) otVals[idx].innerText = sl.value;
+        });
+
+        const total = mHrs + aHrs + oHrs;
+        
         mVal.innerText = mSlider.value;
         aVal.innerText = aSlider.value;
         
-        const total = parseFloat(mSlider.value) + parseFloat(aSlider.value);
         totalText.innerText = total;
-        
         if(total === 0) totalText.classList.add('zero');
         else totalText.classList.remove('zero');
         
-        if (doSummary) generateSummary();
+        if (total > 0 && row.classList.contains('off-day-row') && row.getAttribute('data-confirmed') !== 'true') {
+            pendingHolidayRows.add(row);
+            if (!isModalOpen) processNextPendingHoliday();
+            return; 
+        }
+
+        if (doSummary && !isModalOpen) {
+            generateSummary();
+            saveTimesheetData();
+        }
     }
 
     const daysInTh = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
@@ -774,6 +1315,9 @@
     function generateTableRows() {
         const tbody = document.querySelector('#timesheetTable tbody');
         tbody.innerHTML = '';
+        
+        if(!document.getElementById('monthSelect').value) return; 
+
         const month = parseInt(document.getElementById('monthSelect').value);
         const year = document.getElementById('yearInput').value;
         const yearCE = parseInt(year) - 543; 
@@ -793,18 +1337,21 @@
             
             const isWeekend = (dateObj.getDay() === 0 || dateObj.getDay() === 6);
             const isHoliday = holidayDates.includes(i);
+            const isOffDay = isWeekend || isHoliday;
             
             let rowStyle = '';
             if (isHoliday) rowStyle = 'background-color: #fff3cd;'; 
             else if (isWeekend) rowStyle = 'background-color: #fce4ec;'; 
             
-            let defaultM = (isWeekend || isHoliday) ? 0 : 4; 
-            let defaultA = (isWeekend || isHoliday) ? 0 : 3; 
+            let defaultM = isOffDay ? 0 : 4; 
+            let defaultA = isOffDay ? 0 : 3; 
             let defaultTaskM = isHoliday ? 'วันหยุดตามประเพณี' : '';
             let defaultTaskA = isHoliday ? 'วันหยุดตามประเพณี' : '';
             let defaultPmM = '';
             let defaultPmA = '';
             let defaultStatus = '';
+            let isConfirmed = false;
+            let otList = [];
             
             if (savedData && savedData[i]) {
                 defaultTaskM = savedData[i].mTask !== undefined ? savedData[i].mTask : defaultTaskM;
@@ -814,17 +1361,37 @@
                 defaultM = savedData[i].mHrs !== undefined ? savedData[i].mHrs : defaultM;
                 defaultA = savedData[i].aHrs !== undefined ? savedData[i].aHrs : defaultA;
                 defaultStatus = savedData[i].status || '';
+                if (savedData[i].confirmed === 'true') isConfirmed = true;
+                
+                if (savedData[i].otList && savedData[i].otList.length > 0) {
+                    otList = savedData[i].otList;
+                } else if (savedData[i].oHrs !== undefined) {
+                    otList = [{task: savedData[i].oTask || '', pm: savedData[i].oPm || '', type: savedData[i].oType || 'OT x1.5', hrs: savedData[i].oHrs || 0}];
+                }
             }
             
-            const defaultTotal = parseFloat(defaultM) + parseFloat(defaultA);
+            if (otList.length === 0) {
+                otList = [{task: '', pm: '', type: 'OT x1.5', hrs: 0}];
+            }
             
-            const isMTaskNonManHour = tasks.find(t => t.name === defaultTaskM && t.category === 'งานไม่ลง Man Hour');
-            const isATaskNonManHour = tasks.find(t => t.name === defaultTaskA && t.category === 'งานไม่ลง Man Hour');
-            const mSliderState = isMTaskNonManHour ? 'disabled' : '';
-            const aSliderState = isATaskNonManHour ? 'disabled' : '';
+            let totalOT = 0;
+            let otHTML = `<div class="ot-container" data-fill="ot-container">`;
+            otList.forEach((ot, idx) => {
+                totalOT += parseFloat(ot.hrs) || 0;
+                otHTML += createOTEntryHTML(ot.task, ot.pm, ot.type, ot.hrs, idx === 0);
+            });
+            otHTML += `</div>
+                       <button class="btn btn-sm btn-info" onclick="addOTEntry(this)" style="margin-top:5px; padding:2px 8px; font-size:0.8em;">+ เพิ่ม OT</button>
+                       <div class="fill-handle ot-handle" data-fill-target="ot-container" title="ลากเพื่อคัดลอกลง"></div>`;
+
+            const defaultTotal = parseFloat(defaultM) + parseFloat(defaultA) + totalOT;
+            if (isOffDay && defaultTotal > 0) isConfirmed = true;
 
             const tr = document.createElement('tr');
             tr.style.cssText = rowStyle;
+            if (isOffDay) tr.classList.add('off-day-row');
+            if (isConfirmed) tr.setAttribute('data-confirmed', 'true');
+            
             tr.innerHTML = `
                 <td>${i}</td>
                 <td>${dayName}</td>
@@ -835,7 +1402,7 @@
                         <div class="fill-handle" data-fill-target="morning" title="ลากเพื่อคัดลอกลง"></div>
                     </div>
                     <div class="slider-container">
-                        <input type="range" class="m-slider" min="0" max="4" step="0.5" value="${defaultM}" ${mSliderState} oninput="updateRowHours(this)">
+                        <input type="range" class="m-slider" min="0" max="4" step="0.5" value="${defaultM}" oninput="updateRowHours(this)">
                         <span class="hour-val"><span class="m-val">${defaultM}</span></span> ชม.
                     </div>
                 </td>
@@ -853,7 +1420,7 @@
                         <div class="fill-handle" data-fill-target="afternoon" title="ลากเพื่อคัดลอกลง"></div>
                     </div>
                     <div class="slider-container">
-                        <input type="range" class="a-slider" min="0" max="3" step="0.5" value="${defaultA}" ${aSliderState} oninput="updateRowHours(this)">
+                        <input type="range" class="a-slider" min="0" max="3" step="0.5" value="${defaultA}" oninput="updateRowHours(this)">
                         <span class="hour-val"><span class="a-val">${defaultA}</span></span> ชม.
                     </div>
                 </td>
@@ -863,6 +1430,9 @@
                         <span class="clear-icon" onclick="clearField(this)" style="${defaultPmA ? 'display:block;' : 'display:none;'}">&times;</span>
                         <div class="fill-handle" data-fill-target="pm-afternoon" title="ลากเพื่อคัดลอกลง"></div>
                     </div>
+                </td>
+                <td class="ot-column" style="background-color: rgba(111, 66, 193, 0.05); position:relative;">
+                    ${otHTML}
                 </td>
                 <td>
                     <div class="input-wrapper">
@@ -876,11 +1446,12 @@
                         <div class="fill-handle" data-fill-target="status" title="ลากเพื่อคัดลอกลง"></div>
                     </div>
                 </td>
-                <td class="total-text ${defaultTotal===0?'zero':''}">${defaultTotal}</td>
-                <td><button class="btn-danger" onclick="clearRow(this)">ล้าง</button></td>
+                <td style="vertical-align:middle;"><span class="total-text ${defaultTotal===0?'zero':''}">${defaultTotal}</span><br><span style="font-size:0.8em; color:#666;">ชม.</span></td>
+                <td style="vertical-align:middle;"><button class="btn-danger" onclick="clearRow(this)" style="padding: 4px 8px; font-size: 0.8em;">ล้าง</button></td>
             `;
             tbody.appendChild(tr);
         }
+        renderTaskList();
         generateSummary();
     }
 
@@ -888,28 +1459,51 @@
         const row = btn.closest('tr');
         ['morning', 'afternoon', 'pm-morning', 'pm-afternoon', 'status'].forEach(field => {
             const input = row.querySelector(`[data-fill="${field}"]`);
-            input.value = '';
-            toggleClear(input);
+            if (input) {
+                input.value = '';
+                toggleClear(input);
+            }
         });
         
-        const isWeekend = row.style.backgroundColor !== '';
-        row.querySelector('.m-slider').value = isWeekend ? 0 : 4;
+        const otContainer = row.querySelector('.ot-container');
+        if(otContainer) {
+            otContainer.innerHTML = createOTEntryHTML('', '', 'OT x1.5', 0, true);
+        }
+        
+        const isOffDay = row.classList.contains('off-day-row');
+        row.querySelector('.m-slider').value = isOffDay ? 0 : 4;
         row.querySelector('.m-slider').disabled = false;
-        row.querySelector('.a-slider').value = isWeekend ? 0 : 3;
+        row.querySelector('.a-slider').value = isOffDay ? 0 : 3;
         row.querySelector('.a-slider').disabled = false;
         
+        row.removeAttribute('data-confirmed'); 
+        
         updateRowHours(row.querySelector('.m-slider'));
-        saveTimesheetData();
+        if (!isModalOpen) saveTimesheetData();
     }
 
-    let dragState = { active: false, value: '', target: '' };
+    // --- 9. Drag to Copy Logic ---
+    let dragState = { active: false, value: '', target: '', otData: null };
 
     document.addEventListener('mousedown', e => {
         if(e.target.classList.contains('fill-handle')) {
             dragState.active = true;
             dragState.target = e.target.getAttribute('data-fill-target');
-            const input = e.target.parentElement.querySelector(`[data-fill="${dragState.target}"]`);
-            dragState.value = input.value;
+            
+            if(dragState.target === 'ot-container') {
+                const row = e.target.closest('tr');
+                const entries = row.querySelectorAll('.ot-entry');
+                dragState.otData = Array.from(entries).map(ent => ({
+                    task: ent.querySelector('.task-ot').value,
+                    pm: ent.querySelector('.pm-ot').value,
+                    type: ent.querySelector('.ot-type').value,
+                    hrs: ent.querySelector('.ot-slider').value
+                }));
+            } else {
+                const input = e.target.parentElement.querySelector(`[data-fill="${dragState.target}"]`);
+                dragState.value = input.value;
+            }
+            
             document.body.style.cursor = 'ns-resize'; 
             e.preventDefault(); 
         }
@@ -919,11 +1513,24 @@
         if(dragState.active) {
             const td = e.target.closest('td');
             if(td) {
-                const input = td.querySelector(`[data-fill="${dragState.target}"]`);
-                if(input && input.value !== dragState.value) {
-                    input.value = dragState.value;
-                    input.dispatchEvent(new Event('input', {bubbles:true}));
-                    input.dispatchEvent(new Event('change', {bubbles:true}));
+                if (dragState.target === 'ot-container') {
+                    const container = td.querySelector('.ot-container');
+                    if (container && dragState.otData) {
+                        let newHTML = '';
+                        dragState.otData.forEach((ot, idx) => {
+                            newHTML += createOTEntryHTML(ot.task, ot.pm, ot.type, ot.hrs, idx===0);
+                        });
+                        container.innerHTML = newHTML;
+                        updateRowHours(container);
+                        saveTimesheetData();
+                    }
+                } else {
+                    const input = td.querySelector(`[data-fill="${dragState.target}"]`);
+                    if(input && input.value !== dragState.value) {
+                        input.value = dragState.value;
+                        input.dispatchEvent(new Event('input', {bubbles:true}));
+                        input.dispatchEvent(new Event('change', {bubbles:true}));
+                    }
                 }
             }
         }
@@ -936,24 +1543,15 @@
         }
     });
 
-    renderTaskList();
-    
-    document.getElementById('monthSelect').addEventListener('change', () => {
-        loadHolidayData();
-        generateTableRows();
-    });
-    document.getElementById('yearInput').addEventListener('change', () => {
-        loadHolidayData();
-        generateTableRows();
-    });
-    
-    loadHolidayData();
-    generateTableRows();
-
+    // --- 10. สรุปผลแยกหมวดหมู่ชัดเจน ---
     function generateSummary() {
         const tbody = document.querySelector('#timesheetTable tbody');
         const rows = tbody.querySelectorAll('tr');
         const summaryData = {};
+        
+        let totalNormalHours = 0;
+        let totalNonManHours = 0;
+        let totalOTHours = 0;
         let totalHours = 0;
 
         rows.forEach(row => {
@@ -965,45 +1563,88 @@
             const aHours = parseFloat(row.querySelector('.a-slider').value) || 0;
             const pmAfternoon = row.querySelector('[data-fill="pm-afternoon"]').value.trim();
 
-            const processTask = (taskName, hours, pmOrder) => {
+            const processTask = (taskName, hours, pmOrder, rateType) => {
                 if (hours <= 0 && !taskName) return;
                 
-                let cat = 'งานปกติ';
-                let matched = tasks.find(t => t.name === taskName);
-                if(matched && matched.category) cat = matched.category;
+                let cat = rateType;
                 
-                if (pmOrder && cat !== 'งานไม่ลง Man Hour') cat = 'งานปกติ';
+                if (rateType === 'เวลาปกติ') {
+                    let matched = tasks.find(t => t.name === taskName);
+                    if(matched && matched.category === 'งานไม่ลง Man Hour') {
+                        cat = 'งานไม่ลง Man Hour';
+                    }
+                    if (pmOrder && cat !== 'งานไม่ลง Man Hour') {
+                        cat = 'เวลาปกติ';
+                    }
+                }
 
-                let key = pmOrder;
-                if (!key) key = taskName || 'งานอื่นๆ ไม่ระบุ';
+                let safePm = pmOrder || '-';
+                let safeTask = taskName || 'งานอื่นๆ ไม่ระบุ';
                 
-                const groupKey = cat + "||" + key;
+                const groupKey = cat + "||" + safePm + "||" + safeTask;
 
-                if (!summaryData[groupKey]) summaryData[groupKey] = { hours: 0, category: cat, name: key };
+                if (!summaryData[groupKey]) {
+                    summaryData[groupKey] = { hours: 0, category: cat, pm: safePm, task: safeTask };
+                }
                 summaryData[groupKey].hours += hours;
                 totalHours += hours;
+
+                if (cat === 'เวลาปกติ') totalNormalHours += hours;
+                else if (cat === 'งานไม่ลง Man Hour') totalNonManHours += hours;
+                else totalOTHours += hours;
             };
 
-            if (mHours > 0 || morning) processTask(morning, mHours, pmMorning);
-            if (aHours > 0 || afternoon) processTask(afternoon, aHours, pmAfternoon);
+            if (mHours > 0 || morning) processTask(morning, mHours, pmMorning, 'เวลาปกติ');
+            if (aHours > 0 || afternoon) processTask(afternoon, aHours, pmAfternoon, 'เวลาปกติ');
+            
+            const otEntries = row.querySelectorAll('.ot-entry');
+            otEntries.forEach(entry => {
+                const ot = entry.querySelector('.task-ot').value.trim();
+                const oHours = parseFloat(entry.querySelector('.ot-slider').value) || 0;
+                const pmOt = entry.querySelector('.pm-ot').value.trim();
+                const otType = entry.querySelector('.ot-type').value;
+                if (oHours > 0 || ot) processTask(ot, oHours, pmOt, otType);
+            });
         });
 
         const summaryTbody = document.querySelector('#summaryTable tbody');
         summaryTbody.innerHTML = '';
 
-        for (const [groupKey, data] of Object.entries(summaryData)) {
-            if (data.hours > 0) {
-                const tr = document.createElement('tr');
-                tr.innerHTML = `
-                    <td>${data.category}</td>
-                    <td style="text-align: left;">${data.name}</td>
-                    <td>${data.hours.toFixed(2)}</td>
-                `;
-                summaryTbody.appendChild(tr);
-            }
-        }
+        const orderWeight = (cat) => {
+            if (cat === 'เวลาปกติ') return 1;
+            if (cat === 'งานไม่ลง Man Hour') return 2;
+            return 3;
+        };
 
+        const sortedEntries = Object.values(summaryData)
+            .filter(d => d.hours > 0)
+            .sort((a, b) => orderWeight(a.category) - orderWeight(b.category));
+
+        sortedEntries.forEach(data => {
+            const tr = document.createElement('tr');
+            let badgeStyle = 'background:#e8f4f8; color:#0056b3;';
+            if (data.category === 'งานไม่ลง Man Hour') badgeStyle = 'background:#e2e3e5; color:#383d41;';
+            else if (data.category.startsWith('OT')) badgeStyle = 'background:#ede2ff; color:#6f42c1;';
+
+            tr.innerHTML = `
+                <td style="vertical-align:middle;"><span class="badge" style="${badgeStyle}">${data.category}</span></td>
+                <td style="font-weight:bold; vertical-align:middle;">${data.pm === '-' ? '' : data.pm}</td>
+                <td style="text-align: left; vertical-align:middle;">${data.task}</td>
+                <td style="font-weight:bold; color:var(--primary-color); vertical-align:middle;">${data.hours.toFixed(2)}</td>
+            `;
+            summaryTbody.appendChild(tr);
+        });
+
+        document.getElementById('totalNormalHoursSummary').innerText = totalNormalHours.toFixed(2);
+        document.getElementById('totalNonManHourSummary').innerText = totalNonManHours.toFixed(2);
+        document.getElementById('totalOTHoursSummary').innerText = totalOTHours.toFixed(2);
         document.getElementById('totalHoursSummary').innerText = totalHours.toFixed(2);
+    }
+
+    function escapeCSV(val) {
+        if (val === undefined || val === null) return '""';
+        const str = String(val).replace(/\n/g, '  '); 
+        return '"' + str.replace(/"/g, '""') + '"';
     }
 
     function exportCSV() {
@@ -1012,15 +1653,17 @@
         const dept = document.getElementById('department').value || '-';
         const div = document.getElementById('division').value || '-';
         
-        const monthText = document.getElementById('monthSelect').options[document.getElementById('monthSelect').selectedIndex].text;
+        const monthSelect = document.getElementById('monthSelect');
+        const monthText = monthSelect.options[monthSelect.selectedIndex].text;
         const year = document.getElementById('yearInput').value;
 
-        let csvContent = "﻿"; 
-        csvContent += `Time Sheet,,,,,,,\n`;
-        csvContent += `ชื่อ-นามสกุล,${empName},เลขประจำตัว,${empId},แผนก,${dept},กอง,${div}\n`;
-        csvContent += `เดือน,${monthText},ปี,${year},,,\n\n`;
+        let csvContent = "\uFEFF"; 
         
-        csvContent += `วันที่,วัน,รายละเอียดงาน-เช้า,PM-Order(เช้า),ชม.(เช้า),รายละเอียดงาน-บ่าย,PM-Order(บ่าย),ชม.(บ่าย),สถานะ/ความเร่งด่วน,ชั่วโมงรวม\n`;
+        csvContent += ["Time Sheet","","","","","","","","","","","","",""].join(",") + "\n";
+        csvContent += ["ชื่อ-นามสกุล", empName, "เลขประจำตัว", empId, "แผนก", dept, "กอง", div].map(escapeCSV).join(",") + "\n";
+        csvContent += ["เดือน", monthText, "ปี", year, "", "", "", "", "", "", "", ""].map(escapeCSV).join(",") + "\n\n";
+        
+        csvContent += ["วันที่", "วัน", "รายละเอียดงาน-เช้า", "PM-Order(เช้า)", "ชม.(เช้า)", "รายละเอียดงาน-บ่าย", "PM-Order(บ่าย)", "ชม.(บ่าย)", "รายละเอียดงาน-OT", "ประเภท OT", "PM-Order(OT)", "ชม.(OT)", "สถานะ/ความเร่งด่วน", "ชั่วโมงรวม"].map(escapeCSV).join(",") + "\n";
         
         const tbody = document.querySelector('#timesheetTable tbody');
         const rows = tbody.querySelectorAll('tr');
@@ -1028,34 +1671,58 @@
         rows.forEach(row => {
             const date = row.cells[0].innerText;
             const day = row.cells[1].innerText;
-            const morning = row.querySelector('[data-fill="morning"]').value.replace(/,/g, ' '); 
-            const pmMorning = row.querySelector('[data-fill="pm-morning"]').value.replace(/,/g, ' ');
+            
+            const morning = row.querySelector('[data-fill="morning"]').value; 
+            const pmMorning = row.querySelector('[data-fill="pm-morning"]').value;
             const mHours = row.querySelector('.m-slider').value;
             
-            const afternoon = row.querySelector('[data-fill="afternoon"]').value.replace(/,/g, ' ');
-            const pmAfternoon = row.querySelector('[data-fill="pm-afternoon"]').value.replace(/,/g, ' ');
+            const afternoon = row.querySelector('[data-fill="afternoon"]').value;
+            const pmAfternoon = row.querySelector('[data-fill="pm-afternoon"]').value;
             const aHours = row.querySelector('.a-slider').value;
+
+            const otEntries = row.querySelectorAll('.ot-entry');
+            let otTasks = [], otPms = [], otTypes = [], otHrs = [];
+            otEntries.forEach(entry => {
+                otTasks.push(entry.querySelector('.task-ot').value);
+                otPms.push(entry.querySelector('.pm-ot').value);
+                otTypes.push(entry.querySelector('.ot-type').value);
+                otHrs.push(entry.querySelector('.ot-slider').value);
+            });
+            
+            const ot = otTasks.join('\n');
+            const pmOt = otPms.join('\n');
+            const otType = otTypes.join('\n');
+            const oHours = otHrs.join('\n');
             
             const status = row.querySelector('[data-fill="status"]').value;
             const total = row.querySelector('.total-text').innerText;
             
-            csvContent += `${date},${day},${morning},${pmMorning},${mHours},${afternoon},${pmAfternoon},${aHours},${status},${total}\n`;
+            csvContent += [date, day, morning, pmMorning, mHours, afternoon, pmAfternoon, aHours, ot, otType, pmOt, oHours, status, total].map(escapeCSV).join(",") + "\n";
         });
 
-        csvContent += `\nสรุปรายละเอียดงาน (Summary)\n`;
-        csvContent += `หมวดหมู่,PM Order / ชื่องาน,ชั่วโมงรวม\n`;
+        csvContent += "\n";
+        csvContent += escapeCSV("สรุปรายละเอียดงาน (Summary)") + "\n";
+        csvContent += ["หมวดหมู่ / ประเภทเวลา", "PM Order", "ชื่องาน", "ชั่วโมงรวม"].map(escapeCSV).join(",") + "\n";
         
         const summaryTbody = document.querySelector('#summaryTable tbody');
         const sumRows = summaryTbody.querySelectorAll('tr');
         sumRows.forEach(row => {
-            const category = row.cells[0].innerText.replace(/,/g, ' ');
-            const key = row.cells[1].innerText.replace(/,/g, ' ');
-            const hours = row.cells[2].innerText;
-            csvContent += `${category},${key},${hours}\n`;
+            const category = row.cells[0].innerText;
+            const pm = row.cells[1].innerText;
+            const task = row.cells[2].innerText;
+            const hours = row.cells[3].innerText;
+            csvContent += [category, pm, task, hours].map(escapeCSV).join(",") + "\n";
         });
         
+        const totalNormal = document.getElementById('totalNormalHoursSummary').innerText;
+        const totalNonMan = document.getElementById('totalNonManHourSummary').innerText;
+        const totalOT = document.getElementById('totalOTHoursSummary').innerText;
         const totalHours = document.getElementById('totalHoursSummary').innerText;
-        csvContent += `รวมทั้งหมด,,${totalHours}\n`;
+
+        csvContent += ["รวมเวลาปกติ (คิด Man Hour)", "", "", totalNormal].map(escapeCSV).join(",") + "\n";
+        csvContent += ["รวมงานไม่ลง Man Hour", "", "", totalNonMan].map(escapeCSV).join(",") + "\n";
+        csvContent += ["รวมชั่วโมง OT ทั้งหมด", "", "", totalOT].map(escapeCSV).join(",") + "\n";
+        csvContent += ["รวมชั่วโมงทั้งหมดทุกหมวดหมู่", "", "", totalHours].map(escapeCSV).join(",") + "\n";
 
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
