@@ -3,10 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ระบบจัดทำ Time Sheet (V26)</title>
+    <title>CEM Monthly Report</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
     <!-- เพิ่มไลบรารี JSZip และ SheetJS สำหรับซ่อมแซมและอ่านไฟล์ Excel จาก PM Order Online -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <!-- ExcelJS สำหรับสร้างไฟล์รายงาน ชม.ทำงาน แบบมีรูปแบบ (merge / สูตร / เส้นตาราง) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
     <style>
         :root {
             --primary-color: #0056b3;
@@ -366,6 +370,148 @@
         @media (max-width: 1200px) {
             .top-sections { grid-template-columns: 1fr; }
         }
+
+        /* ===== V27: แท็บโหมด + ส่วนบันทึกไฟล์ + ส่วน Admin ===== */
+        .mode-tabs { display:flex; gap:6px; justify-content:center; margin: 0 0 18px; flex-wrap:wrap; }
+        .mode-tab { padding:10px 22px; border:2px solid var(--primary-color); background:#fff; color:var(--primary-color);
+            border-radius:999px; cursor:pointer; font-size:1em; font-weight:bold; font-family:inherit; }
+        .mode-tab.active { background:var(--primary-color); color:#fff; }
+        .save-bar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding:12px 15px; margin-bottom:20px;
+            background:#eef7ee; border:1px solid #c3e6cb; border-radius:8px; }
+        .save-bar .hint { font-size:0.85em; color:#555; flex:1; min-width:240px; }
+        .save-status { font-size:0.8em; color:#28a745; }
+        .admin-section { padding:15px; background:var(--secondary-color); border:1px solid var(--border-color); border-radius:8px; margin-bottom:20px; }
+        .admin-section h3 { margin-top:0; }
+        .admin-table { font-size:0.85em; margin-bottom:0; background:#fff; }
+        .admin-table td { vertical-align:middle; }
+        .admin-table input, .admin-table select { padding:4px 6px; border:1px solid #ccc; border-radius:4px; font-family:inherit; font-size:0.95em; }
+        .admin-table input.num { width:70px; text-align:right; }
+        .drop-zone { border:2px dashed #8fb3de; border-radius:8px; padding:22px; text-align:center; background:#fff; color:#4a6b8f; cursor:pointer; }
+        .drop-zone.drag { background:#e8f1fc; border-color:var(--primary-color); }
+        .warn-box { background:#fff3cd; border:1px solid #ffe08a; border-radius:6px; padding:10px 12px; font-size:0.85em; margin-top:10px; }
+        .report-preview { overflow:auto; max-height:600px; border:1px solid var(--border-color); border-radius:6px; background:#fff; }
+        .report-preview table { font-size:0.8em; margin:0; white-space:nowrap; width:auto; min-width:100%; }
+        .report-preview th, .report-preview td { padding:5px 7px; }
+        .report-preview th { position:sticky; top:0; }
+        .report-preview td.grp { background:#fff; font-weight:bold; white-space:normal; min-width:220px; text-align:left; }
+        .report-preview td.mcur { background:#fff8db; font-weight:bold; }
+        .report-preview td.calc { background:#eef5ff; font-weight:bold; color:var(--primary-color); }
+        .settings-grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:10px 15px; }
+
+        /* ===================== CEM Monthly Report — ธีมใหม่ ===================== */
+        :root {
+            --primary-color: #1d4ed8;
+            --primary-dark: #1e3a8a;
+            --primary-soft: #eff4ff;
+            --secondary-color: #ffffff;
+            --border-color: #e3e8f0;
+            --text-color: #1f2937;
+            --muted: #6b7280;
+            --danger-color: #e11d48;
+            --info-color: #0891b2;
+            --warning-color: #f59e0b;
+            --success-color: #059669;
+            --ot-color: #7c3aed;
+            --radius: 14px;
+            --shadow: 0 1px 2px rgba(16,24,40,.04), 0 4px 16px rgba(16,24,40,.06);
+        }
+        body {
+            font-family: 'Sarabun', 'Segoe UI', Tahoma, sans-serif;
+            font-size: 15px;
+            background: linear-gradient(180deg, #e9eef8 0, #f4f6fb 320px);
+            color: var(--text-color);
+            padding: 24px 20px 40px;
+        }
+        .container { max-width: 1600px; background: transparent; box-shadow: none; padding: 0; }
+        h1, h2, h3 { color: var(--primary-dark); font-weight: 700; }
+        h3 { font-size: 1.12em; }
+
+        .app-header {
+            display: flex; align-items: center; gap: 18px;
+            background: linear-gradient(120deg, #1e3a8a 0%, #1d4ed8 55%, #0ea5e9 100%);
+            color: #fff; border-radius: 18px; padding: 22px 28px; margin-bottom: 18px;
+            box-shadow: 0 10px 30px rgba(29,78,216,.25);
+        }
+        .app-header h1 { color: #fff; margin: 0; text-align: left; font-size: 1.9em; letter-spacing: .3px; }
+        .app-sub { margin: 4px 0 0; color: rgba(255,255,255,.85); font-size: .92em; }
+        .app-logo {
+            flex: none; width: 56px; height: 56px; border-radius: 14px; display: grid; place-items: center;
+            background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.35);
+            font-weight: 700; font-size: 1.05em; letter-spacing: 1px;
+        }
+
+        .mode-tabs {
+            display: inline-flex; gap: 4px; padding: 5px; background: #fff; border-radius: 999px;
+            box-shadow: var(--shadow); margin: 0 auto 18px; position: relative; left: 50%; transform: translateX(-50%);
+        }
+        .mode-tab { border: none; background: transparent; color: var(--muted); padding: 9px 22px; font-weight: 600; transition: all .2s; }
+        .mode-tab:hover { color: var(--primary-color); }
+        .mode-tab.active { background: var(--primary-color); color: #fff; box-shadow: 0 4px 12px rgba(29,78,216,.3); }
+
+        .box-panel, .admin-section, .summary-container {
+            background: #fff; border: 1px solid var(--border-color); border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px;
+        }
+        .top-sections { gap: 18px; }
+        .save-bar {
+            background: linear-gradient(90deg, #ecfdf5, #f0fdfa); border: 1px solid #a7f3d0; border-radius: var(--radius);
+            padding: 14px 18px;
+        }
+        .save-status { color: var(--success-color); font-weight: 600; }
+
+        .form-group label { font-weight: 600; color: #374151; font-size: .86em; }
+        .form-group input, .form-group select, .admin-table input, .admin-table select,
+        .input-wrapper input[type="text"], .input-wrapper select, #newTaskName, #newPMOrder {
+            border: 1px solid #d5dbe5; border-radius: 9px; font-family: inherit; background: #fff;
+            transition: border-color .15s, box-shadow .15s;
+        }
+        .form-group input, .form-group select { padding: 9px 11px; }
+        input:focus, select:focus { outline: none; border-color: var(--primary-color) !important; box-shadow: 0 0 0 3px rgba(29,78,216,.15); }
+
+        .btn { border-radius: 9px; font-family: inherit; font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); transition: transform .1s, background .2s, box-shadow .2s; }
+        .btn:hover { background-color: var(--primary-dark); box-shadow: 0 4px 12px rgba(29,78,216,.25); }
+        .btn:active { transform: translateY(1px); }
+        .btn-success { background: var(--success-color); } .btn-success:hover { background: #047857; box-shadow: 0 4px 12px rgba(5,150,105,.3); }
+        .btn-info { background: var(--info-color); } .btn-info:hover { background: #0e7490; }
+        .btn-warning { background: var(--warning-color); color: #1f2937; } .btn-warning:hover { background: #d97706; color: #fff; }
+        .btn-secondary { background: #64748b; } .btn-secondary:hover { background: #475569; }
+        .btn-danger, button.btn-danger { background: var(--danger-color); color: #fff; border: none; border-radius: 7px; cursor: pointer; font-family: inherit; }
+        .btn-danger:hover { background: #be123c; }
+
+        .task-list { border: 1px solid var(--border-color); border-radius: 10px; }
+        .task-category-header { background: var(--primary-soft); color: var(--primary-dark); border-color: var(--border-color); }
+        .task-item:hover { background: #f8fafc; }
+
+        .scrollable-table { border: 1px solid var(--border-color); border-radius: var(--radius); box-shadow: var(--shadow); background: #fff; }
+        table { font-size: .87em; }
+        th, td { border-color: #eaeef4; }
+        th { background: #1e3a8a; font-weight: 600; letter-spacing: .2px; }
+        .th-ot { background: var(--ot-color); }
+        #timesheetTable tbody tr:hover td { background-color: rgba(29,78,216,.035); }
+        #timesheetTable tbody td:first-child { font-weight: 700; color: var(--primary-dark); }
+        .hour-val { color: var(--primary-color); }
+        input[type="range"] { background: #e2e8f0; }
+        input[type="range"]::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba(29,78,216,.18); }
+        .fill-handle { background: var(--primary-color); }
+
+        .btn-clear-all {
+            margin-top: 6px; padding: 4px 8px; font-size: .82em; font-family: inherit; font-weight: 600; white-space: nowrap;
+            color: #fff; background: rgba(225,29,72,.9); border: 1px solid rgba(255,255,255,.4); border-radius: 7px; cursor: pointer;
+            transition: background .15s;
+        }
+        .btn-clear-all:hover { background: #be123c; }
+
+        .summary-container h2 { font-size: 1.2em; }
+        #summaryTable tfoot th { border-color: #eaeef4; }
+        .admin-table th { background: #334155; }
+        .drop-zone { border-radius: var(--radius); border-color: #93b4f5; background: var(--primary-soft); }
+        .modal-box { border-radius: 16px; }
+
+        @media (max-width: 700px) {
+            body { padding: 12px 10px 30px; }
+            .app-header { padding: 16px; }
+            .app-header h1 { font-size: 1.4em; }
+            .app-logo { width: 44px; height: 44px; }
+        }
     </style>
 </head>
 <body>
@@ -437,9 +583,28 @@
 </div>
 
 <div class="container">
-    <h1>ระบบจัดทำ Time Sheet ผู้ปฏิบัติงาน</h1>
-    <p style="text-align: center; color: #666; margin-top: -10px;">(ประมวลผล Man Hour, งานไม่ลง Man Hour และ OT แบบเรียลไทม์)</p>
-    
+    <header class="app-header">
+        <div class="app-logo">CEM</div>
+        <div>
+            <h1>CEM Monthly Report</h1>
+            <p class="app-sub">ลงเวลาปฏิบัติงาน · ประมวลผล Man Hour, งานไม่ลง Man Hour และ OT แบบเรียลไทม์ · รวบรวมรายงาน ชม.ทำงาน</p>
+        </div>
+    </header>
+
+    <div class="mode-tabs">
+        <button class="mode-tab active" id="tabWorker" onclick="switchMode('worker')">📝 ลงเวลา (ผู้ปฏิบัติงาน)</button>
+        <button class="mode-tab" id="tabAdmin" onclick="switchMode('admin')">📊 รวบรวมข้อมูล / ออกรายงาน (Admin)</button>
+    </div>
+
+<div id="workerView">
+    <div class="save-bar">
+        <input type="file" id="restoreUpload" accept=".json" style="display:none;" onchange="handleRestoreFile(event)">
+        <button class="btn btn-success" onclick="exportWorkerData()" style="padding:8px 16px;">💾 บันทึกไฟล์ข้อมูล / ส่งให้ Admin (.json)</button>
+        <button class="btn btn-secondary" onclick="document.getElementById('restoreUpload').click()">📂 เปิดไฟล์ข้อมูลที่บันทึกไว้</button>
+        <span class="hint">ข้อมูลบันทึกอัตโนมัติในเบราว์เซอร์เครื่องนี้ กด <b>บันทึกไฟล์ข้อมูล</b> เพื่อสำรองข้อมูล (ทุกเดือนของปีที่เลือก) และส่งไฟล์ .json ให้ Admin รวบรวมทำรายงาน ชม.ทำงาน
+            <br><span class="save-status" id="saveStatus"></span></span>
+    </div>
+
     <div class="top-sections">
         <div class="box-panel">
             <div>
@@ -458,12 +623,27 @@
             </div>
             <div class="form-group-row">
                 <div class="form-group" style="flex: 1;">
+                    <label for="position">ตำแหน่ง</label>
+                    <input type="text" id="position" placeholder="เช่น วศ.7, ช.6, หอย-ธ.">
+                </div>
+                <div class="form-group" style="flex: 1;">
+                    <label for="mhGroup">กลุ่ม MH
+                        <span class="tooltip tooltip-bottom">ℹ️<span class="tooltiptext">ใช้แยกคอลัมน์ Fore / Sup ในรายงาน ชม.ทำงาน (Admin ปรับแก้ภายหลังได้)</span></span>
+                    </label>
+                    <select id="mhGroup">
+                        <option value="Fore">Fore</option>
+                        <option value="Sup">Sup</option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-group-row">
+                <div class="form-group" style="flex: 1;">
                     <label for="department">แผนก</label>
                     <input type="text" id="department" placeholder="ระบุแผนก">
                 </div>
                 <div class="form-group" style="flex: 1;">
-                    <label for="division">กอง</label>
-                    <input type="text" id="division" placeholder="ระบุกอง">
+                    <label for="division">กอง / สังกัด</label>
+                    <input type="text" id="division" placeholder="เช่น กวย-ธ.">
                 </div>
             </div>
             <div class="form-group-row">
@@ -563,7 +743,7 @@
                     
                     <th width="8%">สถานะ/ความเร่งด่วน</th>
                     <th width="4%">รวม</th>
-                    <th width="3%">ล้าง</th>
+                    <th width="4%">ล้าง<br><button type="button" class="btn-clear-all" onclick="clearAllRows()" title="ล้างข้อมูลทุกวันในเดือนนี้">🧹 ล้างทั้งหมด</button></th>
                 </tr>
             </thead>
             <tbody>
@@ -611,9 +791,97 @@
             </tfoot>
         </table>
     </div>
+</div><!-- /workerView -->
+
+<!-- ================= โหมด Admin: รวบรวมข้อมูลหลายคน ================= -->
+<div id="adminView" style="display:none;">
+    <div class="admin-section">
+        <h3>A. นำเข้าไฟล์ข้อมูลจากผู้ปฏิบัติงาน</h3>
+        <input type="file" id="adminUpload" accept=".json" multiple style="display:none;" onchange="handleAdminFiles(event.target.files); event.target.value='';">
+        <div class="drop-zone" id="adminDropZone" onclick="document.getElementById('adminUpload').click()">
+            📥 ลากไฟล์ <b>.json</b> ของผู้ปฏิบัติงานมาวางที่นี่ หรือคลิกเพื่อเลือก (เลือกได้หลายไฟล์พร้อมกัน)<br>
+            <small style="color:#888;">ถ้าคนเดิมส่งไฟล์ใหม่ ระบบจะแทนที่ข้อมูลเดิมของคนนั้นให้อัตโนมัติ (ยึดตามเลขประจำตัว)</small>
+        </div>
+        <div style="display:flex; gap:10px; margin-top:10px; flex-wrap:wrap;">
+            <button class="btn btn-secondary" onclick="addMyOwnDataToAdmin()">➕ เพิ่มข้อมูลของฉัน (จากเครื่องนี้)</button>
+            <button class="btn btn-secondary" onclick="exportAdminBundle()">💾 บันทึกชุดข้อมูลที่รวบรวม (.json)</button>
+            <button class="btn btn-danger" onclick="clearAdminData()" style="padding:8px 15px; font-size:0.9em;">🗑️ ล้างข้อมูลที่รวบรวมทั้งหมด</button>
+        </div>
+
+        <h4 style="margin:18px 0 8px;">รายชื่อผู้ปฏิบัติงานที่นำเข้าแล้ว (<span id="rosterCount">0</span> คน) <small style="font-weight:normal; color:#666;">— ลำดับในรายงาน: Sup ก่อน แล้วตามด้วย Fore, เรียงตามช่อง "ลำดับ"</small></h4>
+        <div style="overflow-x:auto;">
+            <table class="admin-table" id="rosterTable">
+                <thead><tr>
+                    <th>ลำดับ</th><th>เลขประจำตัว</th><th>ชื่อ-สกุล</th><th>ตำแหน่ง</th><th>สังกัด</th><th>กลุ่ม MH</th>
+                    <th>เดือนที่มีข้อมูล</th><th>ชม. งานมี PM (ปีนี้)</th><th>ส่งไฟล์ล่าสุด</th><th>ลบ</th>
+                </tr></thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="admin-section">
+        <h3>B. ตั้งค่ารายงาน</h3>
+        <div class="settings-grid">
+            <div class="form-group">
+                <label>เดือนของรายงาน</label>
+                <select id="rptMonth" onchange="saveAdminSettings(); renderAdmin();">
+                    <option value="1">มกราคม</option><option value="2">กุมภาพันธ์</option><option value="3">มีนาคม</option>
+                    <option value="4">เมษายน</option><option value="5">พฤษภาคม</option><option value="6">มิถุนายน</option>
+                    <option value="7">กรกฎาคม</option><option value="8">สิงหาคม</option><option value="9">กันยายน</option>
+                    <option value="10">ตุลาคม</option><option value="11">พฤศจิกายน</option><option value="12">ธันวาคม</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>ปี (พ.ศ.)</label>
+                <input type="number" id="rptYear" onchange="saveAdminSettings(); renderAdmin();">
+            </div>
+            <div class="form-group" style="grid-column: span 2;">
+                <label>บรรทัดที่ 1 (หน่วยงาน)</label>
+                <input type="text" id="rptLine1" oninput="saveAdminSettings()">
+            </div>
+            <div class="form-group" style="grid-column: span 2;">
+                <label>บรรทัดที่ 2 (ชื่อรายงาน)</label>
+                <input type="text" id="rptLine2" oninput="saveAdminSettings()">
+            </div>
+            <div class="form-group">
+                <label><input type="checkbox" id="rptIncludeOT" onchange="saveAdminSettings(); renderAdmin();"> นับชั่วโมง OT รวมใน MH ด้วย</label>
+                <label><input type="checkbox" id="rptIncludeNoPM" onchange="saveAdminSettings(); renderAdmin();"> รวมงานที่ไม่มีเลข PM Order</label>
+                <label><input type="checkbox" id="rptOnlyActive" onchange="saveAdminSettings(); renderAdmin();"> แสดงเฉพาะ PM ที่มี ชม. ในเดือนนี้</label>
+            </div>
+        </div>
+        <div id="adminWarnings"></div>
+    </div>
+
+    <div class="admin-section">
+        <h3>C. ข้อมูลประกอบรายงานราย PM Order <small style="font-weight:normal; color:#666; font-size:0.65em;">(Plan MH / สะสมจากปีก่อน / หมายเหตุ — ระบบจำไว้ให้)</small></h3>
+        <div style="overflow-x:auto;">
+            <table class="admin-table" id="pmMetaTable">
+                <thead><tr>
+                    <th>ลำดับ</th><th>PM Order</th><th style="min-width:280px;">ชื่องาน</th>
+                    <th>Plan MH<br>Fore</th><th>Plan MH<br>Sup</th>
+                    <th>สะสมปีก่อน<br>Fore</th><th>สะสมปีก่อน<br>Sup</th>
+                    <th style="min-width:160px;">หมายเหตุ</th><th>ชม. เดือนนี้</th><th>ชม. สะสม</th>
+                </tr></thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="admin-section">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <h3 style="margin:0;">D. ตัวอย่างรายงาน ชม.ทำงาน</h3>
+            <button class="btn btn-success" onclick="exportReportExcel()">📊 ดาวน์โหลดรายงาน Excel (.xlsx)</button>
+        </div>
+        <p style="font-size:0.85em; color:#666; margin:6px 0 10px;">รูปแบบเดียวกับชีต "ชม.ทำงาน วิศวกรรม ของ ADMIN": คอลัมน์ 1–12 = เดือน ม.ค.–ธ.ค. (ช่องสีเหลือง = เดือนของรายงาน), จำนวน MH รวม / ชม.สะสม / Accom. Actual MH / % MH เป็นสูตรใน Excel</p>
+        <div class="report-preview" id="reportPreview"></div>
+    </div>
+</div><!-- /adminView -->
 </div>
 
 <script>
+    function escAttr(v) { return String(v ?? '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
     // --- 1. Toggle OT Mode ---
     let isOTMode = false;
     function toggleOTMode() {
@@ -655,7 +923,7 @@
     };
 
     // --- 3. ระบบจัดการโปรไฟล์ผู้ใช้ (Auto-save Profile) ---
-    const profileFields = ['employeeName', 'employeeId', 'department', 'division', 'monthSelect', 'yearInput'];
+    const profileFields = ['employeeName', 'employeeId', 'position', 'mhGroup', 'department', 'division', 'monthSelect', 'yearInput'];
     profileFields.forEach(field => {
         const el = document.getElementById(field);
         if(el) {
@@ -1175,15 +1443,15 @@
     }
 
     function createOTEntryHTML(task='', pm='', type='OT x1.5', hrs=0, hideDel=false) {
-        const delBtn = hideDel ? '' : `<button class="btn-danger" style="position:absolute; right:2px; top:2px; padding:0 4px; font-size:10px; border-radius:3px;" onclick="this.closest('.ot-entry').remove(); updateRowHours(document.querySelector('#timesheetTable tbody tr'), true); saveTimesheetData();">✖</button>`;
+        const delBtn = hideDel ? '' : `<button class="btn-danger" style="position:absolute; right:2px; top:2px; padding:0 4px; font-size:10px; border-radius:3px;" onclick="const _tr=this.closest('tr'); this.closest('.ot-entry').remove(); updateRowHours(_tr.querySelector('.m-slider'), true); saveTimesheetData();">✖</button>`;
         return `
         <div class="ot-entry" style="border: 1px dashed #bbb; padding: 6px; margin-bottom: 6px; border-radius: 4px; position:relative; background:#fff;">
             ${delBtn}
             <div class="input-wrapper" style="width: 100%;">
-                <input type="text" list="taskDatalist" class="task-ot" placeholder="งาน OT..." value="${task}" oninput="handleTaskSelectOT(this)">
+                <input type="text" list="taskDatalist" class="task-ot" placeholder="งาน OT..." value="${escAttr(task)}" oninput="handleTaskSelectOT(this)">
             </div>
             <div class="input-wrapper" style="width: 100%; margin-top:2px;">
-                <input type="text" class="pm-ot" placeholder="PM OT" value="${pm}">
+                <input type="text" class="pm-ot" placeholder="PM OT" value="${escAttr(pm)}">
             </div>
             <div style="display:flex; justify-content:space-between; align-items:center; margin-top:4px;">
                 <select class="ot-type" onchange="updateRowHours(this); saveTimesheetData();" style="width:40%; padding:2px; font-size:0.85em;">
@@ -1397,7 +1665,7 @@
                 <td>${dayName}</td>
                 <td>
                     <div class="input-wrapper">
-                        <input type="text" list="taskDatalist" class="task-morning" data-fill="morning" placeholder="เลือก/พิมพ์งาน..." value="${defaultTaskM}" oninput="handleTaskSelect(this, 'morning'); toggleClear(this)">
+                        <input type="text" list="taskDatalist" class="task-morning" data-fill="morning" placeholder="เลือก/พิมพ์งาน..." value="${escAttr(defaultTaskM)}" oninput="handleTaskSelect(this, 'morning'); toggleClear(this)">
                         <span class="clear-icon" onclick="clearField(this)" style="${defaultTaskM ? 'display:block;' : 'display:none;'}">&times;</span>
                         <div class="fill-handle" data-fill-target="morning" title="ลากเพื่อคัดลอกลง"></div>
                     </div>
@@ -1408,14 +1676,14 @@
                 </td>
                 <td>
                     <div class="input-wrapper">
-                        <input type="text" class="pm-morning" data-fill="pm-morning" placeholder="PM เช้า" value="${defaultPmM}" oninput="toggleClear(this)">
+                        <input type="text" class="pm-morning" data-fill="pm-morning" placeholder="PM เช้า" value="${escAttr(defaultPmM)}" oninput="toggleClear(this)">
                         <span class="clear-icon" onclick="clearField(this)" style="${defaultPmM ? 'display:block;' : 'display:none;'}">&times;</span>
                         <div class="fill-handle" data-fill-target="pm-morning" title="ลากเพื่อคัดลอกลง"></div>
                     </div>
                 </td>
                 <td>
                     <div class="input-wrapper">
-                        <input type="text" list="taskDatalist" class="task-afternoon" data-fill="afternoon" placeholder="เลือก/พิมพ์งาน..." value="${defaultTaskA}" oninput="handleTaskSelect(this, 'afternoon'); toggleClear(this)">
+                        <input type="text" list="taskDatalist" class="task-afternoon" data-fill="afternoon" placeholder="เลือก/พิมพ์งาน..." value="${escAttr(defaultTaskA)}" oninput="handleTaskSelect(this, 'afternoon'); toggleClear(this)">
                         <span class="clear-icon" onclick="clearField(this)" style="${defaultTaskA ? 'display:block;' : 'display:none;'}">&times;</span>
                         <div class="fill-handle" data-fill-target="afternoon" title="ลากเพื่อคัดลอกลง"></div>
                     </div>
@@ -1426,7 +1694,7 @@
                 </td>
                 <td>
                     <div class="input-wrapper">
-                        <input type="text" class="pm-afternoon" data-fill="pm-afternoon" placeholder="PM บ่าย" value="${defaultPmA}" oninput="toggleClear(this)">
+                        <input type="text" class="pm-afternoon" data-fill="pm-afternoon" placeholder="PM บ่าย" value="${escAttr(defaultPmA)}" oninput="toggleClear(this)">
                         <span class="clear-icon" onclick="clearField(this)" style="${defaultPmA ? 'display:block;' : 'display:none;'}">&times;</span>
                         <div class="fill-handle" data-fill-target="pm-afternoon" title="ลากเพื่อคัดลอกลง"></div>
                     </div>
@@ -1452,6 +1720,17 @@
             tbody.appendChild(tr);
         }
         renderTaskList();
+        generateSummary();
+    }
+
+    function clearAllRows() {
+        const btns = document.querySelectorAll('#timesheetTable tbody tr td:last-child button');
+        if (!btns.length) return;
+        const m = document.getElementById('monthSelect');
+        const label = `${m.options[m.selectedIndex].text} ${document.getElementById('yearInput').value}`;
+        if (!confirm(`⚠️ ล้างข้อมูล Time Sheet ทุกวันของเดือน ${label}?\n\nชื่องาน, PM, OT และสถานะทั้งหมดจะถูกลบ และชั่วโมงกลับเป็นค่าเริ่มต้น (วันทำงาน 4+3 ชม., วันหยุด 0)\nการกระทำนี้ย้อนกลับไม่ได้ — แนะนำให้กด "บันทึกไฟล์ข้อมูล" สำรองไว้ก่อน`)) return;
+        btns.forEach(b => clearRow(b));
+        saveTimesheetData();
         generateSummary();
     }
 
@@ -1733,6 +2012,522 @@
         link.click();
         document.body.removeChild(link);
     }
+
+    /* =====================================================================
+       V27 — บันทึกไฟล์ข้อมูล + รวบรวมข้อมูลหลายคน + รายงาน ชม.ทำงาน (Excel)
+       ===================================================================== */
+    const TH_MONTH_ABBR = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+    const NON_MH = 'งานไม่ลง Man Hour';
+    function esc(v) { return escAttr(v); }
+    function lsGet(k, fb) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fb; } catch (e) { return fb; } }
+    function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { alert('บันทึกข้อมูลในเบราว์เซอร์ไม่สำเร็จ: ' + e.message); return false; } }
+    function normPM(v) { return String(v ?? '').trim().replace(/\.0$/, '').replace(/\s+/g, ''); }
+    function num(v) { const n = parseFloat(v); return isNaN(n) ? 0 : n; }
+    function fmtH(n) { return (Math.round(n * 100) / 100).toLocaleString('th-TH', { maximumFractionDigits: 2 }); }
+    function downloadBlob(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href = url; a.download = filename;
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+    }
+    function safeFileName(s) { return String(s || '').replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '_'); }
+
+    // ---------- สลับโหมด ----------
+    function switchMode(mode) {
+        const isAdmin = mode === 'admin';
+        document.getElementById('workerView').style.display = isAdmin ? 'none' : '';
+        document.getElementById('adminView').style.display = isAdmin ? '' : 'none';
+        document.getElementById('tabWorker').classList.toggle('active', !isAdmin);
+        document.getElementById('tabAdmin').classList.toggle('active', isAdmin);
+        try { localStorage.setItem('ts_mode', mode); } catch (e) {}
+        if (isAdmin) { saveTimesheetData(); loadAdminSettings(); renderAdmin(); }
+    }
+
+    // ---------- ผู้ปฏิบัติงาน: รวบรวมข้อมูลทั้งหมดในเครื่อง ----------
+    function getProfile() {
+        const g = id => (document.getElementById(id)?.value || '').trim();
+        return { name: g('employeeName'), id: g('employeeId'), position: g('position'), mhGroup: g('mhGroup') || 'Fore', department: g('department'), division: g('division') };
+    }
+    function collectLocalWorkerData() {
+        saveTimesheetData();
+        const months = {}, holidays = {};
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            let m = k.match(/^timesheet_(\d+)_(\d+)$/);
+            if (m) { try { months[`${m[1]}_${m[2]}`] = JSON.parse(localStorage.getItem(k)); } catch (e) {} continue; }
+            m = k.match(/^holiday_(\d+)_(\d+)$/);
+            if (m) holidays[`${m[1]}_${m[2]}`] = localStorage.getItem(k);
+        }
+        return { app: 'timesheet-worker', version: 27, exportedAt: new Date().toISOString(), profile: getProfile(), tasks: tasks, months, holidays };
+    }
+    function exportWorkerData() {
+        const data = collectLocalWorkerData();
+        if (!data.profile.name || !data.profile.id) {
+            alert('กรุณากรอก "ชื่อ-นามสกุล" และ "เลขประจำตัว" ก่อนบันทึกไฟล์ข้อมูล\n(Admin ใช้เลขประจำตัวในการรวบรวมข้อมูล)');
+            document.getElementById(data.profile.name ? 'employeeId' : 'employeeName').focus();
+            return;
+        }
+        const y = document.getElementById('yearInput').value, m = parseInt(document.getElementById('monthSelect').value);
+        const fn = `TimeSheet_${safeFileName(data.profile.id)}_${safeFileName(data.profile.name)}_${TH_MONTH_ABBR[m - 1]}${y}.json`;
+        downloadBlob(new Blob([JSON.stringify(data)], { type: 'application/json' }), fn);
+        const st = document.getElementById('saveStatus');
+        st.innerText = `✅ บันทึกไฟล์ ${fn} แล้ว (${Object.keys(data.months).length} เดือน) — ส่งไฟล์นี้ให้ Admin ได้เลย`;
+    }
+    function handleRestoreFile(event) {
+        const file = event.target.files[0]; event.target.value = '';
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+            let data;
+            try { data = JSON.parse(reader.result); } catch (e) { return alert('ไฟล์ไม่ถูกต้อง (อ่าน JSON ไม่ได้)'); }
+            if (data.app !== 'timesheet-worker') return alert('ไฟล์นี้ไม่ใช่ไฟล์ข้อมูล Time Sheet ของผู้ปฏิบัติงาน');
+            const p = data.profile || {};
+            if (!confirm(`เปิดไฟล์ข้อมูลของ "${p.name || '-'}" (${Object.keys(data.months || {}).length} เดือน)?\n\nข้อมูลเดือนที่มีอยู่ในไฟล์จะทับข้อมูลในเครื่องนี้ (เดือนอื่นไม่ถูกแตะ)`)) return;
+            Object.entries(data.months || {}).forEach(([k, v]) => localStorage.setItem(`timesheet_${k}`, JSON.stringify(v)));
+            Object.entries(data.holidays || {}).forEach(([k, v]) => localStorage.setItem(`holiday_${k}`, v));
+            if (Array.isArray(data.tasks) && data.tasks.length) { tasks = data.tasks; saveTasksToStorage(); }
+            const map = { employeeName: p.name, employeeId: p.id, position: p.position, mhGroup: p.mhGroup, department: p.department, division: p.division };
+            Object.entries(map).forEach(([id, v]) => { if (v !== undefined) { document.getElementById(id).value = v; localStorage.setItem('ts_' + id, v); } });
+            loadHolidayData(); generateTableRows();
+            document.getElementById('saveStatus').innerText = `✅ เปิดไฟล์ ${file.name} แล้ว`;
+        };
+        reader.readAsText(file);
+    }
+
+    // ---------- เครื่องคำนวณ: แปลง timesheet รายวัน → ชม. ราย PM ราย เดือน ----------
+    // คืนค่า { pm: {key:{pm,name,months[12]}}, cat: {mh[12], nonMh[12], ot[12], noTask[12], noPm[12]}, noPmTasks:{name:hrs} }
+    function computeWorkerHours(sub, yearBE, opts) {
+        const res = { pm: {}, cat: { mh: Array(12).fill(0), nonMh: Array(12).fill(0), ot: Array(12).fill(0), noTask: Array(12).fill(0), noPm: Array(12).fill(0) }, noPmTasks: {} };
+        const tlist = Array.isArray(sub.tasks) ? sub.tasks : [];
+        const findTask = name => tlist.find(t => t.name === name);
+        Object.entries(sub.months || {}).forEach(([key, days]) => {
+            const [y, m] = key.split('_').map(Number);
+            if (String(y) !== String(yearBE) || !(m >= 1 && m <= 12) || !days) return;
+            const mi = m - 1;
+            Object.values(days).forEach(d => {
+                if (!d) return;
+                const entries = [
+                    { task: d.mTask, pm: d.mPm, hrs: d.mHrs, ot: false },
+                    { task: d.aTask, pm: d.aPm, hrs: d.aHrs, ot: false }
+                ];
+                (d.otList || []).forEach(o => entries.push({ task: o.task, pm: o.pm, hrs: o.hrs, ot: true }));
+                entries.forEach(e => {
+                    const hrs = num(e.hrs); if (hrs <= 0) return;
+                    const task = String(e.task || '').trim();
+                    if (e.ot) res.cat.ot[mi] += hrs;
+                    if (e.ot && !opts.includeOT) return;
+                    const tObj = task ? findTask(task) : null;
+                    if (tObj && tObj.category === NON_MH) { if (!e.ot) res.cat.nonMh[mi] += hrs; return; }
+                    if (!task && !normPM(e.pm)) { if (!e.ot) res.cat.noTask[mi] += hrs; return; }
+                    let pm = normPM(e.pm) || normPM(tObj?.pm);
+                    let key2;
+                    if (!pm) {
+                        res.cat.noPm[mi] += hrs;
+                        res.noPmTasks[task] = (res.noPmTasks[task] || 0) + hrs;
+                        if (!opts.includeNoPM) return;
+                        key2 = 'NOPM::' + task;
+                    } else key2 = pm;
+                    if (!e.ot) res.cat.mh[mi] += hrs;
+                    if (!res.pm[key2]) res.pm[key2] = { pm: pm, name: tObj?.name || task, months: Array(12).fill(0) };
+                    if (!res.pm[key2].name && task) res.pm[key2].name = task;
+                    res.pm[key2].months[mi] += hrs;
+                });
+            });
+        });
+        return res;
+    }
+
+    // ---------- Admin: ที่เก็บข้อมูล ----------
+    let adminSubs = lsGet('ts_admin_subs', {});      // { empId: submission }
+    let adminPmMeta = lsGet('ts_admin_pm', {});      // { pmKey: {name, planF, planS, carryF, carryS, remark, order} }
+    const ADMIN_DEFAULTS = {
+        line1: 'กองวิศวกรรมบำรุงรักษาโยธา',
+        line2: 'สรุป ชั่วโมงทำงานของผู้ปฏิบัติงาน กลุ่ม Admin & Support  ที่ปฏิบัติงานวิศวกรรม',
+        includeOT: false, includeNoPM: false, onlyActive: false
+    };
+    function saveAdminSubs() { lsSet('ts_admin_subs', adminSubs); }
+    function saveAdminPmMeta() { lsSet('ts_admin_pm', adminPmMeta); }
+    function getAdminSettings() {
+        const s = Object.assign({}, ADMIN_DEFAULTS, lsGet('ts_admin_settings', {}));
+        if (!s.month) s.month = parseInt(document.getElementById('monthSelect').value) || (new Date().getMonth() + 1);
+        if (!s.year) s.year = parseInt(document.getElementById('yearInput').value) || (new Date().getFullYear() + 543);
+        return s;
+    }
+    function loadAdminSettings() {
+        const s = getAdminSettings();
+        document.getElementById('rptMonth').value = String(s.month);
+        document.getElementById('rptYear').value = s.year;
+        document.getElementById('rptLine1').value = s.line1;
+        document.getElementById('rptLine2').value = s.line2;
+        document.getElementById('rptIncludeOT').checked = !!s.includeOT;
+        document.getElementById('rptIncludeNoPM').checked = !!s.includeNoPM;
+        document.getElementById('rptOnlyActive').checked = !!s.onlyActive;
+    }
+    function saveAdminSettings() {
+        lsSet('ts_admin_settings', {
+            month: parseInt(document.getElementById('rptMonth').value),
+            year: parseInt(document.getElementById('rptYear').value),
+            line1: document.getElementById('rptLine1').value,
+            line2: document.getElementById('rptLine2').value,
+            includeOT: document.getElementById('rptIncludeOT').checked,
+            includeNoPM: document.getElementById('rptIncludeNoPM').checked,
+            onlyActive: document.getElementById('rptOnlyActive').checked
+        });
+        renderReportPreview();
+    }
+
+    function ingestSubmission(data, sourceName) {
+        const p = data.profile || {};
+        const id = String(p.id || '').trim() || ('NOID-' + (p.name || sourceName));
+        const prev = adminSubs[id];
+        if (prev && prev.exportedAt && data.exportedAt && prev.exportedAt > data.exportedAt) return 'older';
+        data.admin = prev?.admin || { position: p.position || '', group: p.mhGroup || 'Fore', division: p.division || '', order: '' };
+        data.sourceFile = sourceName;
+        data.importedAt = new Date().toISOString();
+        adminSubs[id] = data;
+        return prev ? 'updated' : 'added';
+    }
+    async function handleAdminFiles(fileList) {
+        const files = Array.from(fileList || []);
+        if (!files.length) return;
+        const log = { added: [], updated: [], older: [], bad: [] };
+        for (const f of files) {
+            try {
+                const data = JSON.parse(await f.text());
+                if (data.app === 'timesheet-worker') {
+                    const r = ingestSubmission(data, f.name);
+                    log[r].push(data.profile?.name || f.name);
+                } else if (data.app === 'timesheet-admin') {
+                    Object.values(data.subs || {}).forEach(s => { const r = ingestSubmission(s, s.sourceFile || f.name); log[r].push(s.profile?.name || f.name); });
+                    Object.entries(data.pmMeta || {}).forEach(([k, v]) => { adminPmMeta[k] = Object.assign({}, adminPmMeta[k] || {}, v); });
+                } else log.bad.push(f.name);
+            } catch (e) { log.bad.push(f.name); }
+        }
+        saveAdminSubs(); saveAdminPmMeta(); renderAdmin();
+        let msg = '';
+        if (log.added.length) msg += `✅ เพิ่มใหม่ ${log.added.length} คน: ${log.added.join(', ')}\n`;
+        if (log.updated.length) msg += `🔄 อัปเดตข้อมูล ${log.updated.length} คน: ${log.updated.join(', ')}\n`;
+        if (log.older.length) msg += `⏭️ ข้าม (ไฟล์เก่ากว่าที่มีอยู่) ${log.older.length}: ${log.older.join(', ')}\n`;
+        if (log.bad.length) msg += `❌ อ่านไม่ได้/ไม่ใช่ไฟล์ Time Sheet: ${log.bad.join(', ')}\n`;
+        alert(msg || 'ไม่มีข้อมูลนำเข้า');
+    }
+    function addMyOwnDataToAdmin() {
+        const data = collectLocalWorkerData();
+        if (!data.profile.name || !data.profile.id) return alert('กรุณากรอกชื่อและเลขประจำตัวในหน้า "ลงเวลา" ก่อน');
+        ingestSubmission(data, 'เครื่องนี้'); saveAdminSubs(); renderAdmin();
+    }
+    function removeSub(id) {
+        if (!confirm(`ลบข้อมูลของ "${adminSubs[id]?.profile?.name || id}" ออกจากการรวบรวม?`)) return;
+        delete adminSubs[id]; saveAdminSubs(); renderAdmin();
+    }
+    function clearAdminData() {
+        if (!confirm('ล้างข้อมูลผู้ปฏิบัติงานที่รวบรวมไว้ทั้งหมด?\n(ข้อมูล Plan MH / สะสม / หมายเหตุ ราย PM ยังเก็บไว้)\n\nแนะนำ: กด "บันทึกชุดข้อมูลที่รวบรวม" สำรองไว้ก่อน')) return;
+        adminSubs = {}; saveAdminSubs(); renderAdmin();
+    }
+    function exportAdminBundle() {
+        const s = getAdminSettings();
+        const data = { app: 'timesheet-admin', version: 27, exportedAt: new Date().toISOString(), subs: adminSubs, pmMeta: adminPmMeta, settings: s };
+        downloadBlob(new Blob([JSON.stringify(data)], { type: 'application/json' }), `TimeSheet_รวบรวม_${TH_MONTH_ABBR[s.month - 1]}${s.year}.json`);
+    }
+    function updateSubAdmin(id, field, value) {
+        if (!adminSubs[id]) return;
+        adminSubs[id].admin[field] = value; saveAdminSubs(); renderReportPreview(); renderPmMetaTable();
+    }
+    function updatePmMeta(key, field, value) {
+        adminPmMeta[key] = adminPmMeta[key] || {};
+        adminPmMeta[key][field] = value; saveAdminPmMeta(); renderReportPreview();
+    }
+
+    // ---------- สร้างโมเดลรายงาน ----------
+    function buildReport() {
+        const s = getAdminSettings();
+        const opts = { includeOT: s.includeOT, includeNoPM: s.includeNoPM };
+        const mi = s.month - 1;
+        const pmMap = {};
+        const people = [];
+        const warnings = [];
+        Object.entries(adminSubs).forEach(([id, sub]) => {
+            const r = computeWorkerHours(sub, s.year, opts);
+            const a = sub.admin || {};
+            const person = { id, empId: sub.profile?.id || '', name: sub.profile?.name || '', position: a.position || sub.profile?.position || '',
+                division: a.division || sub.profile?.division || '', group: a.group === 'Sup' ? 'Sup' : 'Fore', order: num(a.order) || 9999, calc: r };
+            people.push(person);
+            Object.entries(r.pm).forEach(([k, v]) => {
+                if (!pmMap[k]) pmMap[k] = { key: k, pm: v.pm, nameCandidates: {}, rows: [] };
+                if (v.name) pmMap[k].nameCandidates[v.name] = (pmMap[k].nameCandidates[v.name] || 0) + v.months.reduce((x, y) => x + y, 0);
+                pmMap[k].rows.push({ person, months: v.months });
+            });
+            if (r.cat.noPm[mi] > 0 && !opts.includeNoPM) warnings.push(`<b>${esc(person.name)}</b>: มี ${fmtH(r.cat.noPm[mi])} ชม. ในเดือนนี้ที่เป็นงานไม่มีเลข PM (${Object.keys(r.noPmTasks).map(esc).join(', ')}) — ไม่ได้นำมานับ`);
+            if (r.cat.noTask[mi] > 0) warnings.push(`<b>${esc(person.name)}</b>: มี ${fmtH(r.cat.noTask[mi])} ชม. ในเดือนนี้ที่ยังไม่ได้ระบุชื่องาน — ไม่ได้นำมานับ`);
+            const hasMonth = Object.keys(sub.months || {}).includes(`${s.year}_${s.month}`);
+            if (!hasMonth) warnings.push(`<b>${esc(person.name)}</b>: ไฟล์ที่ส่งมายังไม่มีข้อมูลเดือน ${TH_MONTH_ABBR[mi]} ${s.year}`);
+        });
+        let groups = Object.values(pmMap).map(g => {
+            const meta = adminPmMeta[g.key] || {};
+            const best = Object.entries(g.nameCandidates).sort((a, b) => b[1] - a[1])[0];
+            g.name = meta.name || (best ? best[0] : '');
+            g.meta = meta;
+            g.rows.sort((a, b) => (a.person.group === b.person.group ? 0 : a.person.group === 'Sup' ? -1 : 1) || a.person.order - b.person.order || a.person.name.localeCompare(b.person.name, 'th'));
+            g.supCount = g.rows.filter(r => r.person.group === 'Sup').length;
+            g.foreCount = g.rows.length - g.supCount;
+            g.monthTotals = Array(12).fill(0).map((_, i) => g.rows.reduce((x, r) => x + r.months[i], 0));
+            g.cur = g.monthTotals[mi];
+            const sumRows = rows => rows.reduce((x, r) => x + r.months.reduce((a, b) => a + b, 0), 0);
+            g.carryF = num(meta.carryF); g.carryS = num(meta.carryS);
+            g.planF = num(meta.planF); g.planS = num(meta.planS);
+            g.actF = sumRows(g.rows.filter(r => r.person.group === 'Fore')) + g.carryF;
+            g.actS = sumRows(g.rows.filter(r => r.person.group === 'Sup')) + g.carryS;
+            g.cum = g.actF + g.actS;
+            g.pct = (g.planF + g.planS) > 0 ? 100 * (g.actF + g.actS) / (g.planF + g.planS) : null;
+            return g;
+        });
+        if (s.onlyActive) groups = groups.filter(g => g.cur > 0);
+        groups.sort((a, b) => {
+            const oa = num(a.meta.order) || 1e9, ob = num(b.meta.order) || 1e9;
+            if (oa !== ob) return oa - ob;
+            const na = a.pm ? parseInt(a.pm) || 0 : 1e12, nb = b.pm ? parseInt(b.pm) || 0 : 1e12;
+            return na - nb || a.name.localeCompare(b.name, 'th');
+        });
+        return { s, mi, groups, people, warnings };
+    }
+
+    // ---------- เรนเดอร์หน้า Admin ----------
+    function renderAdmin() { renderRoster(); renderPmMetaTable(); renderReportPreview(); }
+
+    function renderRoster() {
+        const s = getAdminSettings();
+        const tbody = document.querySelector('#rosterTable tbody');
+        const ids = Object.keys(adminSubs);
+        document.getElementById('rosterCount').innerText = ids.length;
+        if (!ids.length) { tbody.innerHTML = '<tr><td colspan="10" style="color:#888; padding:15px;">ยังไม่มีข้อมูล — นำเข้าไฟล์ .json ที่ผู้ปฏิบัติงานส่งมา</td></tr>'; return; }
+        const opts = { includeOT: s.includeOT, includeNoPM: s.includeNoPM };
+        tbody.innerHTML = ids.map(id => {
+            const sub = adminSubs[id], a = sub.admin || {}, p = sub.profile || {};
+            const r = computeWorkerHours(sub, s.year, opts);
+            const months = Object.keys(sub.months || {}).filter(k => k.startsWith(s.year + '_')).map(k => parseInt(k.split('_')[1])).sort((x, y) => x - y);
+            const pmHrs = Object.values(r.pm).reduce((x, v) => x + v.months.reduce((a, b) => a + b, 0), 0);
+            const dt = sub.exportedAt ? new Date(sub.exportedAt).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' }) : '-';
+            const jid = esc(JSON.stringify(id));
+            return `<tr>
+                <td><input class="num" style="width:50px" value="${esc(a.order)}" placeholder="-" onchange="updateSubAdmin(${jid}, 'order', this.value)"></td>
+                <td>${esc(p.id)}</td>
+                <td style="text-align:left;">${esc(p.name)}</td>
+                <td><input style="width:90px" value="${esc(a.position)}" onchange="updateSubAdmin(${jid}, 'position', this.value)"></td>
+                <td><input style="width:80px" value="${esc(a.division)}" onchange="updateSubAdmin(${jid}, 'division', this.value)"></td>
+                <td><select onchange="updateSubAdmin(${jid}, 'group', this.value)">
+                    <option value="Fore" ${a.group !== 'Sup' ? 'selected' : ''}>Fore</option>
+                    <option value="Sup" ${a.group === 'Sup' ? 'selected' : ''}>Sup</option></select></td>
+                <td>${months.length ? months.map(m => TH_MONTH_ABBR[m - 1]).join(' ') : '<span style="color:#dc3545">ไม่มีข้อมูลปี ' + s.year + '</span>'}</td>
+                <td><b>${fmtH(pmHrs)}</b></td>
+                <td style="font-size:0.85em;">${dt}</td>
+                <td><button class="btn-danger" onclick="removeSub(${jid})">ลบ</button></td>
+            </tr>`;
+        }).join('');
+    }
+
+    function renderPmMetaTable() {
+        const { groups, warnings } = buildReport();
+        const tbody = document.querySelector('#pmMetaTable tbody');
+        if (!groups.length) tbody.innerHTML = '<tr><td colspan="10" style="color:#888; padding:15px;">ยังไม่มีงานที่มีเลข PM Order ในปีที่เลือก</td></tr>';
+        else tbody.innerHTML = groups.map(g => {
+            const k = esc(JSON.stringify(g.key)), m = g.meta;
+            const inp = (f, cls = 'num') => `<input class="${cls}" value="${esc(m[f] ?? '')}" oninput="updatePmMeta(${k}, '${f}', this.value)">`;
+            return `<tr>
+                <td>${inp('order').replace('class="num"', 'class="num" style="width:50px" placeholder="อัตโนมัติ"')}</td>
+                <td><b>${esc(g.pm || '(ไม่มี PM)')}</b></td>
+                <td><input style="width:100%; box-sizing:border-box;" value="${esc(g.name)}" oninput="updatePmMeta(${k}, 'name', this.value)"></td>
+                <td>${inp('planF')}</td><td>${inp('planS')}</td><td>${inp('carryF')}</td><td>${inp('carryS')}</td>
+                <td>${inp('remark', '').replace('<input', '<input style="width:150px"')}</td>
+                <td>${fmtH(g.cur)}</td><td>${fmtH(g.cum)}</td>
+            </tr>`;
+        }).join('');
+        document.getElementById('adminWarnings').innerHTML = warnings.length ? `<div class="warn-box">⚠️ <b>ข้อสังเกต (${warnings.length})</b><br>${warnings.join('<br>')}</div>` : '';
+    }
+
+    function renderReportPreview() {
+        const { s, mi, groups } = buildReport();
+        const el = document.getElementById('reportPreview');
+        if (!groups.length) { el.innerHTML = '<p style="padding:20px; color:#888; text-align:center;">ยังไม่มีข้อมูลสำหรับสร้างรายงาน</p>'; return; }
+        let h = `<table><thead>
+            <tr><th rowspan="2">ลำดับ</th><th rowspan="2">PM Order</th><th rowspan="2">ชื่องาน</th><th rowspan="2">เลขประจำตัว</th><th rowspan="2">ชื่อ-สกุล</th><th rowspan="2">ตำแหน่ง</th><th rowspan="2">สังกัด</th>
+                <th colspan="12">จำนวน ชม.ทำงาน รายเดือน</th><th>จำนวน MH รวม</th><th rowspan="2">จำนวน ชม.<br>สะสม</th><th rowspan="2">หมายเหตุ</th>
+                <th colspan="2">Plan MH</th><th colspan="2">Accom. Actual MH</th><th rowspan="2">% MH</th><th colspan="2">สะสมมาจากปี ${s.year - 1}</th></tr>
+            <tr>${Array.from({ length: 12 }, (_, i) => `<th style="${i === mi ? 'background:#e0a800;color:#000;' : ''}">${i + 1}</th>`).join('')}
+                <th>ประจำเดือน ${TH_MONTH_ABBR[mi]} ${s.year}</th><th>Fore</th><th>Sup</th><th>Fore</th><th>Sup</th><th>Fore</th><th>Sup</th></tr>
+            </thead><tbody>`;
+        groups.forEach((g, gi) => {
+            const n = g.rows.length;
+            g.rows.forEach((r, ri) => {
+                h += '<tr>';
+                if (ri === 0) h += `<td rowspan="${n}" class="grp" style="text-align:center;">${gi + 1}</td><td rowspan="${n}" class="grp" style="text-align:center;">${esc(g.pm)}</td><td rowspan="${n}" class="grp">${esc(g.name)}</td>`;
+                h += `<td>${esc(r.person.empId)}</td><td style="text-align:left;">${esc(r.person.name)} <small style="color:${r.person.group === 'Sup' ? '#6f42c1' : '#17a2b8'}">${r.person.group}</small></td><td>${esc(r.person.position)}</td><td>${esc(r.person.division)}</td>`;
+                h += r.months.map((v, i) => `<td class="${i === mi ? 'mcur' : ''}">${v ? fmtH(v) : ''}</td>`).join('');
+                if (ri === 0) h += `<td rowspan="${n}" class="calc">${fmtH(g.cur)}</td><td rowspan="${n}" class="calc">${fmtH(g.cum)}</td><td rowspan="${n}" class="grp" style="font-weight:normal;">${esc(g.meta.remark || '')}</td>
+                    <td rowspan="${n}">${g.planF || ''}</td><td rowspan="${n}">${g.planS || ''}</td><td rowspan="${n}" class="calc">${fmtH(g.actF)}</td><td rowspan="${n}" class="calc">${fmtH(g.actS)}</td>
+                    <td rowspan="${n}" class="calc">${g.pct === null ? '' : g.pct.toFixed(2)}</td><td rowspan="${n}">${g.carryF || ''}</td><td rowspan="${n}">${g.carryS || ''}</td>`;
+                h += '</tr>';
+            });
+        });
+        const tot = Array(12).fill(0).map((_, i) => groups.reduce((x, g) => x + g.monthTotals[i], 0));
+        h += `<tr style="background:#e8f4f8; font-weight:bold;"><td colspan="7" style="text-align:right;">รวมทั้งหมด</td>${tot.map((v, i) => `<td class="${i === mi ? 'mcur' : ''}">${v ? fmtH(v) : ''}</td>`).join('')}
+              <td>${fmtH(groups.reduce((x, g) => x + g.cur, 0))}</td><td>${fmtH(groups.reduce((x, g) => x + g.cum, 0))}</td><td colspan="8"></td></tr>`;
+        el.innerHTML = h + '</tbody></table>';
+    }
+
+    // ---------- ส่งออก Excel (รูปแบบชีต "ชม.ทำงาน วิศวกรรม ของ ADMIN") ----------
+    function colL(n) { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
+    async function exportReportExcel() {
+        if (typeof ExcelJS === 'undefined') return alert('โหลดไลบรารี ExcelJS ไม่สำเร็จ (ต้องต่ออินเทอร์เน็ตครั้งแรกที่เปิดหน้านี้)');
+        const { s, mi, groups, people } = buildReport();
+        if (!groups.length) return alert('ยังไม่มีข้อมูลสำหรับสร้างรายงาน');
+        const FONT = 'TH SarabunPSK';
+        const wb = new ExcelJS.Workbook();
+        wb.creator = 'CEM Monthly Report';
+        wb.calcProperties = { fullCalcOnLoad: true };
+        const ws = wb.addWorksheet('ชม.ทำงาน วิศวกรรม ของ ADMIN', {
+            pageSetup: { orientation: 'landscape', paperSize: 8, fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.3, right: 0.3, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 } },
+            views: [{ state: 'frozen', xSplit: 7, ySplit: 5 }]
+        });
+        const widths = { A: 7, B: 11, C: 48, D: 11, E: 26, F: 11, G: 10, T: 14, U: 13, V: 20, W: 9, X: 9, Y: 9, Z: 9, AA: 9, AB: 2, AC: 2, AD: 2, AE: 11, AF: 11 };
+        for (let c = 1; c <= 32; c++) ws.getColumn(c).width = widths[colL(c)] || 6.5;
+        const thin = { style: 'thin', color: { argb: 'FF808080' } };
+        const border = { top: thin, left: thin, bottom: thin, right: thin };
+        const HEAD_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDDEBF7' } };
+        const CUR_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF2CC' } };
+        const CALC_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F2F2' } };
+        const curCol = colL(8 + mi);
+        const monthText = `ประจำเดือน ${TH_MONTH_ABBR[mi]} ${s.year}`;
+
+        // ---- หัวรายงาน ----
+        [[1, s.line1], [2, s.line2], [3, monthText]].forEach(([r, t]) => {
+            ws.mergeCells(`A${r}:U${r}`);
+            const c = ws.getCell(`A${r}`); c.value = t;
+            c.font = { name: FONT, size: r === 1 ? 18 : 16, bold: true }; c.alignment = { horizontal: 'center', vertical: 'middle' };
+            ws.getRow(r).height = 26;
+        });
+        ws.mergeCells('W3:Z3'); ws.getCell('W3').value = 'Monitor MH ตาม PM';
+        ws.getCell('W3').font = { name: FONT, size: 14, bold: true }; ws.getCell('W3').alignment = { horizontal: 'center' };
+
+        // ---- หัวตาราง (แถว 4-5) ----
+        const hdr = (ref, val, merge) => { if (merge) ws.mergeCells(merge); const c = ws.getCell(ref); c.value = val; };
+        ['ลำดับ', 'PM Order', 'ชื่องาน', 'เลขประจำตัว', 'ชื่อ-สกุล', 'ตำแหน่ง', 'สังกัด'].forEach((t, i) => hdr(`${colL(i + 1)}4`, t, `${colL(i + 1)}4:${colL(i + 1)}5`));
+        hdr('H4', 'จำนวน ชม.ทำงาน รายเดือน', 'H4:S4');
+        for (let i = 0; i < 12; i++) ws.getCell(`${colL(8 + i)}5`).value = i + 1;
+        hdr('T4', 'จำนวน MH รวม'); ws.getCell('T5').value = { formula: 'A3', result: monthText };
+        hdr('U4', 'จำนวน ชม. สะสม', 'U4:U5');
+        hdr('V4', 'หมายเหตุ', 'V4:V5');
+        hdr('W4', 'Plan MH', 'W4:X4'); hdr('Y4', 'Accom. Actual MH', 'Y4:Z4'); hdr('AA4', '% MH', 'AA4:AA5');
+        ['W5', 'Y5', 'AE5'].forEach(r => ws.getCell(r).value = 'Fore'); ['X5', 'Z5', 'AF5'].forEach(r => ws.getCell(r).value = 'Sup');
+        hdr('AE4', `สะสมมาจากปี ${s.year - 1}`, 'AE4:AF4');
+        [4, 5].forEach(r => {
+            ws.getRow(r).height = r === 4 ? 30 : 40;
+            for (let c = 1; c <= 32; c++) {
+                if (c >= 28 && c <= 30) continue;
+                const cell = ws.getCell(r, c);
+                cell.font = { name: FONT, size: 14, bold: true };
+                cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+                cell.fill = (r === 5 && c === 8 + mi) ? CUR_FILL : HEAD_FILL;
+                cell.border = border;
+            }
+        });
+
+        // ---- ข้อมูลราย PM ----
+        let row = 6;
+        const firstDataRow = row;
+        groups.forEach((g, gi) => {
+            const r1 = row, rN = row + g.rows.length - 1;
+            const sN = r1 + g.supCount - 1, f1 = r1 + g.supCount;
+            g.rows.forEach((r, ri) => {
+                const rr = r1 + ri;
+                ws.getCell(`D${rr}`).value = /^\d+$/.test(r.person.empId) ? Number(r.person.empId) : r.person.empId;
+                ws.getCell(`E${rr}`).value = r.person.name;
+                ws.getCell(`F${rr}`).value = r.person.position;
+                ws.getCell(`G${rr}`).value = r.person.division;
+                r.months.forEach((v, i) => { if (v) ws.getCell(rr, 8 + i).value = Math.round(v * 100) / 100; });
+                ws.getRow(rr).height = 22;
+            });
+            const set = (col, val) => { if (g.rows.length > 1) ws.mergeCells(`${col}${r1}:${col}${rN}`); ws.getCell(`${col}${r1}`).value = val; };
+            set('A', gi + 1);
+            set('B', /^\d+$/.test(g.pm) ? Number(g.pm) : (g.pm || ''));
+            set('C', g.name);
+            set('T', { formula: `SUM(${curCol}${r1}:${curCol}${rN})`, result: g.cur });
+            set('U', { formula: `SUM(H${r1}:S${rN})+AE${r1}+AF${r1}`, result: g.cum });
+            set('V', g.meta.remark || '');
+            set('W', g.planF || null); set('X', g.planS || null);
+            set('Y', { formula: g.foreCount ? `SUM(H${f1}:S${rN})+AE${r1}` : `AE${r1}`, result: g.actF });
+            set('Z', { formula: g.supCount ? `SUM(H${r1}:S${sN})+AF${r1}` : `AF${r1}`, result: g.actS });
+            set('AA', { formula: `IF((W${r1}+X${r1})=0,"",(100*(Y${r1}+Z${r1}))/(W${r1}+X${r1}))`, result: g.pct === null ? '' : g.pct });
+            set('AE', g.carryF || null); set('AF', g.carryS || null);
+            for (let rr = r1; rr <= rN; rr++) for (let c = 1; c <= 32; c++) {
+                if (c >= 28 && c <= 30) continue;
+                const cell = ws.getCell(rr, c);
+                cell.font = { name: FONT, size: 14, bold: [20, 21, 25, 26, 27].includes(c) };
+                cell.alignment = { horizontal: [3, 5, 22].includes(c) ? 'left' : 'center', vertical: 'middle', wrapText: [3, 22].includes(c) };
+                cell.border = border;
+                if (c === 8 + mi) cell.fill = CUR_FILL;
+                else if ([20, 21, 25, 26, 27].includes(c)) cell.fill = CALC_FILL;
+                if (c === 27) cell.numFmt = '0.00';
+                else if (c >= 8) cell.numFmt = '#,##0.##';
+            }
+            // ความสูงแถวให้พอสำหรับชื่องานยาว
+            const need = Math.ceil((g.name || '').length / 45) * 22;
+            const have = g.rows.length * 22;
+            if (need > have) for (let rr = r1; rr <= rN; rr++) ws.getRow(rr).height = need / g.rows.length;
+            row = rN + 1;
+        });
+        const lastDataRow = row - 1;
+
+        // ---- แถวรวม ----
+        ws.mergeCells(`A${row}:G${row}`);
+        ws.getCell(`A${row}`).value = 'รวมทั้งหมด';
+        for (let c = 8; c <= 21; c++) {
+            const L = colL(c);
+            const totals = groups.reduce((x, g) => x + (c <= 19 ? g.monthTotals[c - 8] : c === 20 ? g.cur : g.cum), 0);
+            ws.getCell(row, c).value = { formula: `SUM(${L}${firstDataRow}:${L}${lastDataRow})`, result: totals };
+        }
+        for (let c = 1; c <= 21; c++) {
+            const cell = ws.getCell(row, c);
+            cell.font = { name: FONT, size: 14, bold: true };
+            cell.alignment = { horizontal: c === 1 ? 'right' : 'center', vertical: 'middle' };
+            cell.fill = c === 8 + mi ? CUR_FILL : HEAD_FILL; cell.border = border; cell.numFmt = '#,##0.##';
+        }
+        ws.getRow(row).height = 24;
+        ws.pageSetup.printArea = `A1:AF${row}`;
+        ws.pageSetup.printTitlesRow = '4:5';
+
+        // ---- ชีตที่ 2: สรุปรายคน (ใช้ตรวจสอบ) ----
+        const ws2 = wb.addWorksheet('สรุปรายคน');
+        ws2.columns = [
+            { header: 'เลขประจำตัว', width: 13 }, { header: 'ชื่อ-สกุล', width: 28 }, { header: 'ตำแหน่ง', width: 11 }, { header: 'กลุ่ม MH', width: 9 },
+            { header: `ชม. งานมี PM (${TH_MONTH_ABBR[mi]})`, width: 16 }, { header: `งานไม่มี PM (${TH_MONTH_ABBR[mi]})`, width: 16 },
+            { header: `งานไม่ลง MH (${TH_MONTH_ABBR[mi]})`, width: 16 }, { header: `OT (${TH_MONTH_ABBR[mi]})`, width: 11 },
+            { header: `ไม่ระบุงาน (${TH_MONTH_ABBR[mi]})`, width: 15 }, { header: 'ไฟล์ที่ส่ง', width: 40 }
+        ];
+        people.sort((a, b) => (a.group === b.group ? 0 : a.group === 'Sup' ? -1 : 1) || a.order - b.order || a.name.localeCompare(b.name, 'th')).forEach(p => {
+            const c = p.calc.cat;
+            const pmMonth = Object.values(p.calc.pm).reduce((x, v) => x + v.months[mi], 0);
+            ws2.addRow([/^\d+$/.test(p.empId) ? Number(p.empId) : p.empId, p.name, p.position, p.group, pmMonth, s.includeNoPM ? 0 : c.noPm[mi], c.nonMh[mi], c.ot[mi], c.noTask[mi], adminSubs[p.id]?.sourceFile || '']);
+        });
+        ws2.eachRow((r, i) => r.eachCell(cell => {
+            cell.font = { name: FONT, size: 14, bold: i === 1 }; cell.border = border;
+            cell.alignment = { vertical: 'middle', horizontal: i === 1 ? 'center' : undefined, wrapText: i === 1 };
+            if (i === 1) cell.fill = HEAD_FILL;
+        }));
+
+        const buf = await wb.xlsx.writeBuffer();
+        downloadBlob(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+            `รายงาน_ชม.ทำงาน_${TH_MONTH_ABBR[mi]}${s.year}.xlsx`);
+    }
+
+    // ---------- Drag & drop ไฟล์ในหน้า Admin ----------
+    (function initAdminDrop() {
+        const dz = document.getElementById('adminDropZone');
+        ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('drag'); }));
+        ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('drag'); }));
+        dz.addEventListener('drop', e => handleAdminFiles(e.dataTransfer.files));
+        try { if (localStorage.getItem('ts_mode') === 'admin') setTimeout(() => switchMode('admin'), 300); } catch (e) {}
+    })();
+
 </script>
 </body>
 </html>
