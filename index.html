@@ -756,8 +756,8 @@
                 </div>
                 <div class="form-group" style="flex: 1; min-width: 140px; margin-bottom: 5px;">
                     <select id="newTaskCategory">
-                        <option value="งานไม่ลง Man Hour" selected>หมวด: งานไม่ลง Man Hour</option>
-                        <option value="เวลาปกติ">หมวด: เวลาปกติ</option>
+                        <option value="เวลาปกติ" selected>หมวด: เวลาปกติ (นับ MH)</option>
+                        <option value="งานไม่ลง Man Hour">หมวด: งานไม่ลง Man Hour</option>
                     </select>
                 </div>
                 <button class="btn" onclick="addTask()" style="margin-bottom: 5px;">+ เพิ่ม</button>
@@ -986,7 +986,7 @@
                 <li>กด <b>📥 นำเข้าจาก Excel</b> แล้วเลือกไฟล์ที่ Export จาก <b>PM Order Online</b> → ติ๊กเลือกงานที่ต้องการ (มีปุ่ม "เฉพาะงานที่กำลังทำ")</li>
                 <li>หรือพิมพ์เพิ่มเองในช่อง <b>"เพิ่มงานแบบกำหนดเอง"</b> ใส่เลข PM ถ้ามี
                     <br>หมวด <b>เวลาปกติ</b> = นับเป็น Man Hour · หมวด <b>งานไม่ลง Man Hour</b> = ลา/ประชุม/อบรม (ไม่นับ)</li>
-                <li>งานที่ <b>ไม่มีเลข PM</b> ก็ลงได้ และจะไปแสดงในรายงาน ชม.ทำงาน ด้วย (ช่อง PM Order เป็น "-")</li>
+                <li>งานที่ <b>ไม่มีเลข PM</b> ก็ลงได้ เลือกหมวด <b>เวลาปกติ</b> แล้วจะไปแสดงในรายงาน ชม.ทำงาน ด้วย (ช่อง PM Order เป็น "-") ถ้าเลือกหมวดผิด กด <b>⇄</b> ท้ายชื่องานเพื่อย้ายหมวด</li>
             </ul>
         </div>
     </div>
@@ -1064,7 +1064,7 @@
     <h2 class="guide-sec" id="g-faq">❓ คำถามที่พบบ่อย</h2>
     <div class="faq">
         <details><summary>ทำงานวันเสาร์ / วันหยุด จะลงอย่างไร?</summary><p>วันหยุดระบบไม่นับชั่วโมงปกติอัตโนมัติ ให้เปิด <b>โหมด OT</b> แล้วลงงานพร้อมเลข PM และประเภท OT (เช่น x2 / x3) — Admin เลือกได้ว่าจะนับ OT รวมใน MH หรือไม่</p></details>
-        <details><summary>งานที่ไม่มีเลข PM จะหายไปจากรายงานไหม?</summary><p>ไม่หายครับ งานเวลาปกติที่ไม่มีเลข PM จะแสดงในรายงานด้วย โดยช่อง PM Order เป็น "-" และจัดกลุ่มตามชื่องาน (Admin ใส่เลข PM ภายหลังได้ในตาราง C)</p></details>
+        <details><summary>งานที่ไม่มีเลข PM จะหายไปจากรายงานไหม?</summary><p>ไม่หายครับ งานเวลาปกติที่ไม่มีเลข PM จะแสดงในรายงานด้วย โดยช่อง PM Order เป็น "-" และจัดกลุ่มตามชื่องาน (Admin ใส่เลข PM ภายหลังได้ในตาราง C) ส่วนงานหมวด <b>งานไม่ลง Man Hour</b> จะไม่แสดง</p></details>
         <details><summary>เปลี่ยนเครื่องคอมพิวเตอร์ ข้อมูลจะหายไหม?</summary><p>ข้อมูลเก็บในเบราว์เซอร์ของแต่ละเครื่อง ก่อนย้ายให้กด <b>💾 บันทึกไฟล์ข้อมูล</b> แล้วไปกด <b>📂 เปิดไฟล์ข้อมูล</b> ที่เครื่องใหม่</p></details>
         <details><summary>ทำไมกดดาวน์โหลด Excel แล้วไม่ทำงาน?</summary><p>ครั้งแรกที่เปิดหน้านี้ต้องต่ออินเทอร์เน็ต เพื่อโหลดตัวช่วยสร้างไฟล์ Excel</p></details>
         <details><summary>ทำไมวันทำงานที่ไม่ได้เลือกงาน ไม่ถูกนับ?</summary><p>ระบบนับเฉพาะชั่วโมงที่มีชื่องาน ถ้าไม่เลือกงาน ชั่วโมงเริ่มต้น 4+3 ชม. จะไม่ถูกนำไปรวม (Admin จะเห็นในข้อสังเกต)</p></details>
@@ -1249,6 +1249,7 @@
                             <strong>${task.name}</strong> 
                             <span class="task-pm">${task.pm ? '(PM: ' + task.pm + ')' : ''}</span>
                         </div>
+                        ${defaultNonManHourTasks.some(d => d.name === task.name) ? '' : `<button class="btn btn-secondary btn-xs" style="margin-right:6px; white-space:nowrap;" onclick="toggleTaskCategory(${task.id})">⇄ ${cat === 'เวลาปกติ' ? 'ไม่ลง MH' : 'เวลาปกติ'}</button>`}
                         <button class="btn-danger" onclick="deleteTask(${task.id})">ลบ</button>
                     `;
                     listEl.appendChild(div);
@@ -1280,6 +1281,13 @@
         } else {
             alert('กรุณาระบุรายละเอียดงาน');
         }
+    }
+
+    function toggleTaskCategory(id) {
+        const t = tasks.find(x => x.id === id);
+        if (!t) return;
+        t.category = t.category === 'เวลาปกติ' ? 'งานไม่ลง Man Hour' : 'เวลาปกติ';
+        saveTasksToStorage(); renderTaskList(); generateSummary();
     }
 
     function deleteTask(id) {
@@ -2258,7 +2266,11 @@
         document.getElementById('tabGuide').classList.toggle('active', mode === 'guide');
         document.body.classList.toggle('mode-guide', mode === 'guide');
         try { localStorage.setItem('ts_mode', mode); } catch (e) {}
-        if (isAdmin) { saveTimesheetData(); loadAdminSettings(); renderAdmin(); }
+        if (isAdmin) {
+            const mine = collectLocalWorkerData();
+            if (adminSubs[mine.profile.id]?.sourceFile === 'เครื่องนี้') { ingestSubmission(mine, 'เครื่องนี้'); saveAdminSubs(); }
+            loadAdminSettings(); renderAdmin();
+        }
     }
 
     // ---------- ผู้ปฏิบัติงาน: รวบรวมข้อมูลทั้งหมดในเครื่อง ----------
@@ -2325,7 +2337,7 @@
     // ---------- เครื่องคำนวณ: แปลง timesheet รายวัน → ชม. ราย PM ราย เดือน ----------
     // คืนค่า { pm: {key:{pm,name,months[12]}}, cat: {mh[12], nonMh[12], ot[12], noTask[12], noPm[12]}, noPmTasks:{name:hrs} }
     function computeWorkerHours(sub, yearBE, opts) {
-        const res = { pm: {}, cat: { mh: Array(12).fill(0), nonMh: Array(12).fill(0), ot: Array(12).fill(0), noTask: Array(12).fill(0), noPm: Array(12).fill(0), offDay: Array(12).fill(0) }, noPmTasks: {} };
+        const res = { pm: {}, cat: { mh: Array(12).fill(0), nonMh: Array(12).fill(0), ot: Array(12).fill(0), noTask: Array(12).fill(0), noPm: Array(12).fill(0), offDay: Array(12).fill(0) }, noPmTasks: {}, customNonMh: {} };
         const tlist = Array.isArray(sub.tasks) ? sub.tasks : [];
         const findTask = name => tlist.find(t => t.name === name);
         Object.entries(sub.months || {}).forEach(([key, days]) => {
@@ -2349,7 +2361,13 @@
                     if (e.ot) res.cat.ot[mi] += hrs;
                     if (e.ot && !opts.includeOT) return;
                     const tObj = task ? findTask(task) : null;
-                    if (tObj && tObj.category === NON_MH) { if (!e.ot) res.cat.nonMh[mi] += hrs; return; }
+                    if (tObj && tObj.category === NON_MH && !adminPmMeta['NOPM::' + task]?.countMH) {
+                        if (!e.ot) res.cat.nonMh[mi] += hrs;
+                        if (!defaultNonManHourTasks.some(x => x.name === task)) {
+                            (res.customNonMh[task] = res.customNonMh[task] || Array(12).fill(0))[mi] += hrs;
+                        }
+                        return;
+                    }
                     if (!task && !normPM(e.pm)) { if (!e.ot) res.cat.noTask[mi] += hrs; return; }
                     let pm = normPM(e.pm) || normPM(tObj?.pm);
                     let key2;
@@ -2474,6 +2492,16 @@
         adminPmMeta[key][field] = value; saveAdminPmMeta(); renderReportPreview();
     }
 
+    function countTaskAsMH(task) {
+        const k = 'NOPM::' + task;
+        adminPmMeta[k] = Object.assign({}, adminPmMeta[k], { countMH: true });
+        saveAdminPmMeta(); renderAdmin();
+    }
+    function linkTaskToPM(key, value) {
+        adminPmMeta[key] = Object.assign({}, adminPmMeta[key], { pm: normPM(value) });
+        saveAdminPmMeta(); renderAdmin();
+    }
+
     // ---------- สร้างโมเดลรายงาน ----------
     function buildReport() {
         const s = getAdminSettings();
@@ -2488,10 +2516,18 @@
             const person = { id, empId: sub.profile?.id || '', name: sub.profile?.name || '', position: a.position || sub.profile?.position || '',
                 division: a.division || sub.profile?.division || '', group: a.group === 'Sup' ? 'Sup' : 'Fore', order: num(a.order) || 9999, calc: r };
             people.push(person);
-            Object.entries(r.pm).forEach(([k, v]) => {
-                if (!pmMap[k]) pmMap[k] = { key: k, pm: v.pm, nameCandidates: {}, rows: [] };
+            Object.entries(r.pm).forEach(([k0, v]) => {
+                const linked = k0.startsWith('NOPM::') ? normPM(adminPmMeta[k0]?.pm) : '';
+                const k = linked || k0;
+                if (!pmMap[k]) pmMap[k] = { key: k, pm: linked || v.pm, nameCandidates: {}, rows: [], links: new Set() };
+                if (linked) pmMap[k].links.add(k0);
                 if (v.name) pmMap[k].nameCandidates[v.name] = (pmMap[k].nameCandidates[v.name] || 0) + v.months.reduce((x, y) => x + y, 0);
-                pmMap[k].rows.push({ person, months: v.months });
+                const same = pmMap[k].rows.find(x => x.person === person);
+                if (same) same.months = same.months.map((h, i) => h + v.months[i]);
+                else pmMap[k].rows.push({ person, months: v.months });
+            });
+            Object.entries(r.customNonMh).forEach(([t, h]) => {
+                if (h[mi] > 0) warnings.push(`<b>${esc(person.name)}</b>: งาน "${esc(t)}" ${fmtH(h[mi])} ชม. อยู่หมวด "งานไม่ลง Man Hour" จึงไม่แสดงในรายงาน <button class="btn btn-xs" onclick="countTaskAsMH(${esc(JSON.stringify(t))})">นำมาแสดงในรายงาน</button>`);
             });
             if (r.cat.offDay[mi] > 0) warnings.push(`<b>${esc(person.name)}</b>: มี ${fmtH(r.cat.offDay[mi])} ชม. เวลาปกติที่ลงไว้ในวันหยุด — ระบบไม่นับให้อัตโนมัติ (ถ้าทำงานจริงให้ลงเป็น OT)`);
             if (r.cat.noTask[mi] > 0) warnings.push(`<b>${esc(person.name)}</b>: มี ${fmtH(r.cat.noTask[mi])} ชม. ในเดือนนี้ที่ยังไม่ได้ระบุชื่องาน — ไม่ได้นำมานับ`);
@@ -2564,13 +2600,14 @@
     function renderPmMetaTable() {
         const { groups, warnings } = buildReport();
         const tbody = document.querySelector('#pmMetaTable tbody');
-        if (!groups.length) tbody.innerHTML = '<tr><td colspan="10" style="color:#888; padding:15px;">ยังไม่มีงานที่มีเลข PM Order ในปีที่เลือก</td></tr>';
+        if (!groups.length) tbody.innerHTML = '<tr><td colspan="10" style="color:#888; padding:15px;">' + (Object.keys(adminSubs).length ? 'ยังไม่มีงานที่นับ Man Hour ในปีที่เลือก — ดูข้อสังเกตในส่วน B' : 'ยังไม่มีข้อมูล — นำเข้าไฟล์ หรือกด "เพิ่มข้อมูลของฉัน" ในส่วน A ก่อน') + '</td></tr>';
         else tbody.innerHTML = groups.map(g => {
             const k = esc(JSON.stringify(g.key)), m = g.meta;
             const inp = (f, cls = 'num') => `<input class="${cls}" value="${esc(m[f] ?? '')}" oninput="updatePmMeta(${k}, '${f}', this.value)">`;
             return `<tr>
                 <td>${inp('order').replace('class="num"', 'class="num" style="width:50px" placeholder="อัตโนมัติ"')}</td>
-                <td><b>${esc(g.pm || '(ไม่มี PM)')}</b></td>
+                <td>${g.pm ? `<b>${esc(g.pm)}</b>` : `<input style="width:105px" placeholder="ไม่มี PM / ใส่เลข" title="ใส่เลข PM เพื่อรวมงานนี้เข้ากับ PM นั้น" onchange="linkTaskToPM(${k}, this.value)">`}
+                    ${[...g.links].map(l => `<br><small>รวมงาน: ${esc(l.slice(6))} <a href="#" onclick="linkTaskToPM(${esc(JSON.stringify(l))}, ''); return false;">ยกเลิก</a></small>`).join('')}</td>
                 <td><input style="width:100%; box-sizing:border-box;" value="${esc(g.name)}" oninput="updatePmMeta(${k}, 'name', this.value)"></td>
                 <td>${inp('planF')}</td><td>${inp('planS')}</td><td>${inp('carryF')}</td><td>${inp('carryS')}</td>
                 <td>${inp('remark', '').replace('<input', '<input style="width:150px"')}</td>
